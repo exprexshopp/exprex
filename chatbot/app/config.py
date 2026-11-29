@@ -1,38 +1,43 @@
+import os
 from pydantic_settings import BaseSettings
 
 
-class Settings(BaseSettings):
-    """
-    Variables d'environnement déjà intégrées — ne pas renommer.
-    Toute variable inconnue dans .env est ignorée (extra=ignore).
-    """
+def _default_database_url() -> str:
+    explicit = os.getenv("DATABASE_URL", "").strip()
+    if explicit:
+        return explicit
+    if os.getenv("VERCEL") or os.getenv("AWS_LAMBDA_FUNCTION_NAME") or os.getenv("VERCEL_ENV"):
+        return "sqlite:////tmp/exprex_chatbot.db"
+    return "sqlite:///./chatbot.db"
 
+
+class Settings(BaseSettings):
     APP_NAME: str = "Exprex AI Shopping"
-    DEBUG: bool = True
+    DEBUG: bool = False
     HOST: str = "0.0.0.0"
     PORT: int = 8001
 
-    DATABASE_URL: str = "sqlite:///./chatbot.db"
+    DATABASE_URL: str = _default_database_url()
 
-    # LLM
     OPENAI_API_KEY: str = ""
     OPENAI_BASE_URL: str = "https://api.openai.com/v1"
     OPENAI_MODEL: str = "gpt-4o-mini"
     LLM_MOCK: bool = True
 
-    # Exprex
     EXPREX_FRONTEND_URL: str = "https://exprex.vercel.app"
     EXPREX_API_URL: str = ""
 
-    # Sessions / perf
     SESSION_TTL_HOURS: int = 72
     MAX_HISTORY_MESSAGES: int = 20
-    # Cache catalogue en mémoire (secondes) — 0 = désactivé
     CATALOG_CACHE_TTL: int = 60
-    # Limite produits injectés dans le prompt
     CATALOG_PROMPT_LIMIT: int = 40
     LLM_MAX_TOKENS: int = 500
     LLM_TEMPERATURE: float = 0.4
+
+    DB_POOL_SIZE: int = 5
+    DB_MAX_OVERFLOW: int = 5
+    DB_POOL_TIMEOUT: int = 30
+    DB_USE_NULL_POOL: bool = False
 
     class Config:
         env_file = ".env"

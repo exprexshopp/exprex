@@ -2,16 +2,19 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
-from app.database import engine, Base
+from app.database import DATABASE_URL, init_db
 from app.routers import chat, catalog
 
-Base.metadata.create_all(bind=engine)
+try:
+    init_db()
+except Exception as e:
+    print(f"[chatbot] init_db warning: {e}")
 
 app = FastAPI(
     title=settings.APP_NAME,
     debug=settings.DEBUG,
-    version="1.1.0",
-    description="Exprex AI Shopping — assistant d'achat intégré à la plateforme (chat web)",
+    version="1.2.0",
+    description="Exprex AI Shopping — chat web + Postgres (Neon)",
 )
 
 app.add_middleware(
@@ -33,6 +36,15 @@ app.include_router(chat.router)
 app.include_router(catalog.router)
 
 
+def _db_label(url: str) -> str:
+    if url.startswith("sqlite"):
+        return url
+    try:
+        return url.split("@", 1)[-1].split("?", 1)[0]
+    except Exception:
+        return "configured"
+
+
 @app.get("/api/health")
 def health():
     return {
@@ -40,9 +52,11 @@ def health():
         "app": settings.APP_NAME,
         "module": "chatbot",
         "channel": "web",
-        "version": "1.1.0",
+        "version": "1.2.0",
         "llm_mock": settings.LLM_MOCK,
         "catalog_cache_ttl": settings.CATALOG_CACHE_TTL,
+        "database": _db_label(DATABASE_URL),
+        "db_engine": "postgres" if "postgresql" in DATABASE_URL else "sqlite",
     }
 
 
