@@ -30,6 +30,10 @@ import { PlatformSettingsModal } from './components/PlatformSettingsModal';
 import { DjangoAdminAuthModal } from './components/DjangoAdminAuthModal';
 import { ErrorPage } from './pages/ErrorPage';
 
+
+import { AccountHub } from './components/AccountHub';
+import { NativeChatModal } from './components/NativeChatModal';
+
 function AppContent() {
   const {
     viewMode,
@@ -58,9 +62,12 @@ function AppContent() {
         {viewMode === 'product_detail' && <ProductDetail />}
 
         {viewMode === 'dashboard' && currentUser && (
-          currentUser.role === 'SELLER'
+          <>
+            <AccountHub />
+            currentUser.role === 'SELLER'
             ? <SellerDashboard />
             : <CustomerDashboard />
+          </>
         )}
 
         {viewMode === 'analytics' && <SellerAnalytics />}
@@ -78,6 +85,7 @@ function AppContent() {
       <ShopsDrawer />
 
       <AuthModal />
+      <NativeChatModal />
 
       {/* Commande vendeur — inchangé */}
       <WhatsAppModal
