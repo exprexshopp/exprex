@@ -27,7 +27,7 @@ from app.services.context import (
 from app.services.llm import generate_reply
 from app.utils.ids import new_id
 
-router = APIRouter(prefix="/api/chat", tags=["chat"])
+router = APIRouter(prefix="/chat", tags=["chat"])
 
 
 def _session_out(s: ChatSession) -> SessionOut:

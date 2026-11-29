@@ -15,8 +15,8 @@ except Exception as e:
 app = FastAPI(
     title=settings.APP_NAME,
     debug=settings.DEBUG,
-    version="1.2.1",
-    description="Exprex AI Shopping — chat web + Neon",
+    version="1.2.3",
+    description="Exprex AI Shopping — chat web + Neon (Vercel path-aware)",
 )
 
 app.add_middleware(
@@ -35,6 +35,10 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Local uvicorn : /api/chat/...
+app.include_router(chat.router, prefix="/api")
+app.include_router(catalog.router, prefix="/api")
+# Vercel (fonction sous /api) : path ASGI = /chat/... pour URL publique /api/chat/...
 app.include_router(chat.router)
 app.include_router(catalog.router)
 
@@ -48,14 +52,13 @@ def _db_label(url: str) -> str:
         return "configured"
 
 
-@app.get("/api/health")
-def health():
+def _health_payload():
     return {
         "status": "ok" if not _db_error else "degraded",
         "app": settings.APP_NAME,
         "module": "chatbot",
         "channel": "web",
-        "version": "1.2.1",
+        "version": "1.2.3",
         "llm_mock": settings.LLM_MOCK,
         "catalog_cache_ttl": settings.CATALOG_CACHE_TTL,
         "database": _db_label(DATABASE_URL),
@@ -68,13 +71,14 @@ def health():
 def root():
     return {
         "app": settings.APP_NAME,
-        "docs": "/docs",
         "health": "/api/health",
         "chat": "/api/chat/message",
-        "catalog_sync": "/api/catalog/sync",
+        **_health_payload(),
     }
 
 
+# Local: /api/health  |  Vercel ASGI: /health  (URL publique /api/health)
+@app.get("/api/health")
 @app.get("/health")
-def health_alias():
-    return health()
+def health():
+    return _health_payload()

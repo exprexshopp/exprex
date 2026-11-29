@@ -12,7 +12,7 @@ from app.schemas.chat import CatalogSyncIn
 from app.services.catalog_cache import invalidate, set as cache_set
 from app.utils.ids import new_id
 
-router = APIRouter(prefix="/api/catalog", tags=["catalog"])
+router = APIRouter(prefix="/catalog", tags=["catalog"])
 
 
 @router.post("/sync")
