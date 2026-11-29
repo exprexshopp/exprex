@@ -5,22 +5,25 @@ from app.config import settings
 from app.database import DATABASE_URL, init_db
 from app.routers import chat, catalog
 
+_db_error = None
 try:
     init_db()
 except Exception as e:
+    _db_error = str(e)
     print(f"[chatbot] init_db warning: {e}")
 
 app = FastAPI(
     title=settings.APP_NAME,
     debug=settings.DEBUG,
-    version="1.2.0",
-    description="Exprex AI Shopping — chat web + Postgres (Neon)",
+    version="1.2.1",
+    description="Exprex AI Shopping — chat web + Neon",
 )
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
         "https://exprex.vercel.app",
+        "https://exprex-chatbot.vercel.app",
         "http://localhost:3000",
         "http://localhost:5173",
         "http://127.0.0.1:3000",
@@ -48,15 +51,16 @@ def _db_label(url: str) -> str:
 @app.get("/api/health")
 def health():
     return {
-        "status": "ok",
+        "status": "ok" if not _db_error else "degraded",
         "app": settings.APP_NAME,
         "module": "chatbot",
         "channel": "web",
-        "version": "1.2.0",
+        "version": "1.2.1",
         "llm_mock": settings.LLM_MOCK,
         "catalog_cache_ttl": settings.CATALOG_CACHE_TTL,
         "database": _db_label(DATABASE_URL),
         "db_engine": "postgres" if "postgresql" in DATABASE_URL else "sqlite",
+        "db_init_error": _db_error,
     }
 
 
@@ -69,3 +73,8 @@ def root():
         "chat": "/api/chat/message",
         "catalog_sync": "/api/catalog/sync",
     }
+
+
+@app.get("/health")
+def health_alias():
+    return health()

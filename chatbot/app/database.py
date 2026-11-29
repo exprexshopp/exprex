@@ -1,8 +1,3 @@
-"""
-SQLAlchemy — Postgres Neon (chatbot) ou SQLite local.
-Optimisé Vercel serverless : NullPool + sslmode=require.
-"""
-
 from __future__ import annotations
 
 import os
@@ -24,8 +19,7 @@ def _sanitize_database_url(url: str) -> str:
         qs.pop("channel_binding", None)
         if "sslmode" not in qs:
             qs["sslmode"] = ["require"]
-        new_query = urlencode({k: v[0] for k, v in qs.items()})
-        url = urlunparse(parsed._replace(query=new_query))
+        url = urlunparse(parsed._replace(query=urlencode({k: v[0] for k, v in qs.items()})))
     if url.startswith("postgresql://"):
         url = "postgresql+psycopg2://" + url[len("postgresql://") :]
     elif url.startswith("postgres://"):
@@ -42,9 +36,7 @@ def _normalize_sqlite_url(url: str) -> str:
     else:
         return url
     serverless = bool(
-        os.getenv("VERCEL")
-        or os.getenv("AWS_LAMBDA_FUNCTION_NAME")
-        or os.getenv("VERCEL_ENV")
+        os.getenv("VERCEL") or os.getenv("AWS_LAMBDA_FUNCTION_NAME") or os.getenv("VERCEL_ENV")
     )
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -60,9 +52,7 @@ def _is_serverless() -> bool:
     if settings.DB_USE_NULL_POOL:
         return True
     return bool(
-        os.getenv("VERCEL")
-        or os.getenv("AWS_LAMBDA_FUNCTION_NAME")
-        or os.getenv("VERCEL_ENV")
+        os.getenv("VERCEL") or os.getenv("AWS_LAMBDA_FUNCTION_NAME") or os.getenv("VERCEL_ENV")
     )
 
 
@@ -80,13 +70,12 @@ if DATABASE_URL.startswith("sqlite"):
 
     @event.listens_for(engine, "connect")
     def _sqlite_pragma(dbapi_conn, _connection_record):
-        cursor = dbapi_conn.cursor()
-        cursor.execute("PRAGMA journal_mode=WAL")
-        cursor.execute("PRAGMA synchronous=NORMAL")
-        cursor.close()
-
+        cur = dbapi_conn.cursor()
+        cur.execute("PRAGMA journal_mode=WAL")
+        cur.execute("PRAGMA synchronous=NORMAL")
+        cur.close()
 else:
-    connect_args = {"sslmode": "require", "connect_timeout": 10}
+    connect_args = {"sslmode": "require", "connect_timeout": 15}
     if _is_serverless():
         engine = create_engine(
             DATABASE_URL,
