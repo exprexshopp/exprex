@@ -1,6 +1,15 @@
+"""
+SQLAlchemy — Postgres Neon (chatbot) ou SQLite.
+
+Corrige les DATABASE_URL mal collées depuis Vercel / CLI Neon :
+  psql 'postgresql://...'  →  postgresql://...
+  guillemets, espaces, channel_binding
+"""
+
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 
@@ -11,19 +20,49 @@ from sqlalchemy.pool import NullPool
 from app.config import settings
 
 
+def _extract_url(raw: str) -> str:
+    """Nettoie une valeur d'env souvent cassée (psql, quotes, espaces)."""
+    if raw is None:
+        return ""
+    s = str(raw).strip()
+    # Enlever guillemets englobants
+    if (s.startswith("'") and s.endswith("'")) or (s.startswith('"') and s.endswith('"')):
+        s = s[1:-1].strip()
+    # Collé depuis la doc Neon:  psql 'postgresql://...'
+    if s.lower().startswith("psql "):
+        s = s[5:].strip()
+        if (s.startswith("'") and s.endswith("'")) or (s.startswith('"') and s.endswith('"')):
+            s = s[1:-1].strip()
+    # Extraire la première URL postgres si du bruit autour
+    m = re.search(r"(postgres(?:ql)?://[^\s'\"]+)", s, re.IGNORECASE)
+    if m:
+        s = m.group(1)
+    # sqlite explicite
+    if s.startswith("sqlite:"):
+        return s
+    return s.strip().rstrip(";'\"")
+
+
 def _sanitize_database_url(url: str) -> str:
-    url = url.strip().strip("'").strip('"')
-    if "channel_binding=" in url:
+    url = _extract_url(url)
+    if not url:
+        return ""
+
+    # channel_binding casse souvent psycopg2
+    if "://" in url and ("?" in url or "channel_binding" in url):
         parsed = urlparse(url)
         qs = parse_qs(parsed.query)
         qs.pop("channel_binding", None)
-        if "sslmode" not in qs:
+        if url.startswith("postgres") and "sslmode" not in qs:
             qs["sslmode"] = ["require"]
-        url = urlunparse(parsed._replace(query=urlencode({k: v[0] for k, v in qs.items()})))
+        new_query = urlencode({k: v[0] for k, v in qs.items()})
+        url = urlunparse(parsed._replace(query=new_query))
+
     if url.startswith("postgresql://"):
         url = "postgresql+psycopg2://" + url[len("postgresql://") :]
     elif url.startswith("postgres://"):
         url = "postgresql+psycopg2://" + url[len("postgres://") :]
+
     return url
 
 
@@ -49,18 +88,38 @@ def _normalize_sqlite_url(url: str) -> str:
 
 
 def _is_serverless() -> bool:
-    if settings.DB_USE_NULL_POOL:
+    if getattr(settings, "DB_USE_NULL_POOL", False):
         return True
     return bool(
         os.getenv("VERCEL") or os.getenv("AWS_LAMBDA_FUNCTION_NAME") or os.getenv("VERCEL_ENV")
     )
 
 
-raw_url = settings.DATABASE_URL
-if raw_url.startswith("sqlite"):
+def _is_valid_sa_url(url: str) -> bool:
+    if not url or not isinstance(url, str):
+        return False
+    return url.startswith("sqlite:") or url.startswith("postgresql+") or url.startswith("postgres")
+
+
+raw_url = _extract_url(settings.DATABASE_URL)
+if not raw_url:
+    # Fallback sûr
+    DATABASE_URL = (
+        "sqlite:////tmp/exprex_chatbot.db"
+        if _is_serverless()
+        else "sqlite:///./chatbot.db"
+    )
+elif raw_url.startswith("sqlite"):
     DATABASE_URL = _normalize_sqlite_url(raw_url)
 else:
     DATABASE_URL = _sanitize_database_url(raw_url)
+
+# Dernière sécurité : si toujours illisible → sqlite /tmp
+if not _is_valid_sa_url(DATABASE_URL):
+    print(f"[chatbot] DATABASE_URL invalide ({DATABASE_URL!r}) → fallback /tmp sqlite")
+    DATABASE_URL = "sqlite:////tmp/exprex_chatbot.db"
+
+print(f"[chatbot] DB engine URL scheme: {DATABASE_URL.split(':', 1)[0]}")
 
 if DATABASE_URL.startswith("sqlite"):
     engine = create_engine(
@@ -87,9 +146,9 @@ else:
         engine = create_engine(
             DATABASE_URL,
             pool_pre_ping=True,
-            pool_size=settings.DB_POOL_SIZE,
-            max_overflow=settings.DB_MAX_OVERFLOW,
-            pool_timeout=settings.DB_POOL_TIMEOUT,
+            pool_size=getattr(settings, "DB_POOL_SIZE", 5),
+            max_overflow=getattr(settings, "DB_MAX_OVERFLOW", 5),
+            pool_timeout=getattr(settings, "DB_POOL_TIMEOUT", 30),
             pool_recycle=300,
             connect_args=connect_args,
         )
