@@ -169,5 +169,6 @@ def init_db() -> None:
     from app.models import session as _s  # noqa: F401
     from app.models import message as _m  # noqa: F401
     from app.models import catalog as _c  # noqa: F401
+    from app.models import conversation as _conv  # noqa: F401
 
     Base.metadata.create_all(bind=engine)

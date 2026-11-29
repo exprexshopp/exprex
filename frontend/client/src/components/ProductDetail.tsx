@@ -12,7 +12,9 @@ import { ImageGallery } from './ImageGallery';
 import { SafeImage } from './SafeImage';
 import { getImageUrl } from '@/lib/imageUrl';
 import { logger } from "../lib/logger";
+// openExprexChat reste pour l'assistant global ; la messagerie native utilise un autre événement
 import { openExprexChat } from './ChatAssistModal';
+import { openNativeChat } from './NativeChatModal';
 
 export function ProductDetail() {
   const {
@@ -250,11 +252,21 @@ export function ProductDetail() {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <button
-              onClick={() => openExprexChat(product)}
+              onClick={() => {
+                if (!currentUser) {
+                  handleOpenAuthModal('Connectez-vous pour discuter avec le vendeur');
+                  return;
+                }
+                // Passe le produit + owner_id de la boutique pour créer la conversation
+                openNativeChat({
+                  ...product,
+                  seller_id: shop?.owner_id || product.owner_id || product.seller_id,
+                });
+              }}
               className="w-full py-4 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-lg rounded-2xl transition-all active:scale-95 flex items-center justify-center gap-2 shadow-lg shadow-indigo-200"
             >
               <MessageCircle className="w-6 h-6" />
-              Assistant chat
+              Chat
             </button>
             <button
               onClick={() => handleQuickWhatsApp(product)}

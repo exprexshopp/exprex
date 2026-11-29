@@ -22,10 +22,15 @@ class Settings(BaseSettings):
     OPENAI_API_KEY: str = ""
     OPENAI_BASE_URL: str = "https://api.openai.com/v1"
     OPENAI_MODEL: str = "gpt-4o-mini"
-    LLM_MOCK: bool = True
+    # Lu depuis l'env Vercel ; ne pas hardcoder True/False en prod
+    LLM_MOCK: bool = False
 
     EXPREX_FRONTEND_URL: str = "https://exprex.vercel.app"
     EXPREX_API_URL: str = ""
+
+    # JWT partagé avec le backend principal (même SECRET_KEY)
+    JWT_SECRET: str = ""
+    JWT_ALGORITHM: str = "HS256"
 
     SESSION_TTL_HOURS: int = 72
     MAX_HISTORY_MESSAGES: int = 20
@@ -33,6 +38,9 @@ class Settings(BaseSettings):
     CATALOG_PROMPT_LIMIT: int = 40
     LLM_MAX_TOKENS: int = 500
     LLM_TEMPERATURE: float = 0.4
+
+    # Polling recommandé côté client : 2–3 s
+    MESSAGING_POLL_INTERVAL_MS: int = 2500
 
     DB_POOL_SIZE: int = 5
     DB_MAX_OVERFLOW: int = 5
