@@ -318,6 +318,11 @@ async def send_message(payload: ChatSendIn, db: Session = Depends(get_db)):
                 focused=card_products[0],
                 recommendations=card_products[1:5],
             )
+        elif matched:
+            rich = build_rich_payload(
+                focused=matched[0],
+                recommendations=matched[1:5],
+            )
     else:
         system = build_system_prompt(
             products=matched if matched else all_products[: settings.CATALOG_PROMPT_LIMIT],

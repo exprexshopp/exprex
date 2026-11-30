@@ -56,12 +56,23 @@ async def _chatbot_request(
 
 
 def _products_payload(db: Session, shop_id: Optional[str] = None) -> list[dict]:
+    """Produits + infos boutique visibles client (ville, adresse, contact)."""
+    from app.models.shop import Shop
+
     q = db.query(Product)
     if shop_id:
         q = q.filter(Product.shop_id == shop_id)
     rows = q.limit(500).all()
+
+    shop_ids = {p.shop_id for p in rows if p.shop_id}
+    shops = {}
+    if shop_ids:
+        for s in db.query(Shop).filter(Shop.id.in_(list(shop_ids))).all():
+            shops[s.id] = s
+
     out = []
     for p in rows:
+        shop = shops.get(p.shop_id)
         out.append(
             {
                 "id": p.id,
@@ -73,8 +84,14 @@ def _products_payload(db: Session, shop_id: Optional[str] = None) -> list[dict]:
                 "image": p.image,
                 "category": p.category,
                 "shop_id": p.shop_id,
-                "shop_name": getattr(p, "shop_name", None),
-                "shop_slug": getattr(p, "shop_slug", None),
+                "shop_name": getattr(p, "shop_name", None) or (shop.name if shop else None),
+                "shop_slug": getattr(p, "shop_slug", None) or (shop.slug if shop else None),
+                "shop_whatsapp": getattr(p, "shop_whatsapp", None)
+                or (getattr(shop, "whatsapp_number", None) if shop else None),
+                "shop_city": shop.city if shop else None,
+                "shop_location": shop.location if shop else None,
+                "shop_phone": shop.phone if shop else None,
+                "shop_description": (shop.description if shop else None) or "",
             }
         )
     return out

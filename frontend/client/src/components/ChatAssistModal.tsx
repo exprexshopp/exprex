@@ -28,6 +28,7 @@ function ProductCardsFromRich({ richJson }: { richJson?: string | null }) {
     slug?: string;
     image?: string;
     shop_name?: string;
+    shop_city?: string;
     url?: string;
   }> = [];
   try {
@@ -71,8 +72,8 @@ function ProductCardsFromRich({ richJson }: { richJson?: string | null }) {
                   {priceLabel}
                 </p>
               )}
-              {p.shop_name && (
-                <p className="text-[10px] text-slate-500 truncate">{p.shop_name}</p>
+              {(p.shop_name || (p as any).shop_city) && (
+                <p className="text-[10px] text-slate-500 truncate">{[p.shop_name, (p as any).shop_city].filter(Boolean).join(' · ')}</p>
               )}
             </div>
           </div>

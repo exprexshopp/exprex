@@ -127,40 +127,78 @@ def extract_price_from_text(text: str) -> Optional[float]:
         return None
 
 
+
+def _stem_fr(token: str) -> str:
+    """Réduction simple FR : robes→robe, ordinateurs→ordinateur, pc inchangé."""
+    t = token
+    if len(t) > 4 and t.endswith("s"):
+        t = t[:-1]
+    if len(t) > 4 and t.endswith("x"):
+        t = t[:-1]
+    return t
+
+
 def filter_products(products: List[dict], query: str, limit: int = 8) -> List[dict]:
-    """Retourne uniquement des produits réellement pertinents. Liste vide si aucun match."""
+    """Produits pertinents uniquement. Liste vide si aucun match réel."""
     q = _norm(query or "")
     if not products or not q:
         return []
 
-    tokens = [t for t in re.split(r"\W+", q) if len(t) > 1]
+    raw_tokens = [t for t in re.split(r"\W+", q) if len(t) > 1]
     stop = {
         "les", "des", "une", "pour", "avec", "dans", "sur", "cherche", "cherchee",
-        "montre", "montrer", "veux", "voudrais", "quel", "quelle", "prix", "produit",
-        "produits", "bonjour", "salut", "hello", "besoin", "interesse", "interessee",
-        "conseillez", "conseiller", "propos", "sujet", "fcfa", "cfa", "article",
-        "articles", "disponible", "dispo", "peut", "moi", "plus", "donne", "lien",
-        "fiche", "voir", "avoir", "sont", "dans", "catalogue",
+        "montre", "montrer", "veux", "voudrais", "quel", "quelle", "quels", "quelles",
+        "prix", "produit", "produits", "bonjour", "salut", "hello", "besoin",
+        "interesse", "interessee", "conseillez", "conseiller", "propos", "propose",
+        "sujet", "fcfa", "cfa", "article", "articles", "disponible", "dispo",
+        "peut", "moi", "plus", "donne", "lien", "fiche", "voir", "avoir", "sont",
+        "catalogue", "recommande", "recommander", "trouve", "trouver", "pres",
+        "chez", "vers", "entre", "aussi", "tres", "bien", "tout", "tous",
     }
-    tokens = [t for t in tokens if t not in stop]
-    # Synonymes FR marketplace
+    tokens = [t for t in raw_tokens if t not in stop]
+    # stems + pluriels
+    stems = list(dict.fromkeys([_stem_fr(t) for t in tokens] + tokens))
+
     synonyms = {
-        "pc": ["ordinateur", "laptop", "portable", "workstation", "zbook"],
-        "ordinateur": ["pc", "laptop", "portable", "workstation", "zbook"],
-        "laptop": ["ordinateur", "pc", "portable", "zbook"],
-        "electronique": ["electronique", "mobilite", "projecteur", "moniteur", "ssd", "wifi"],
-        "gaming": ["manette", "ps3", "projecteur", "mp3"],
+        "pc": ["ordinateur", "laptop", "portable", "workstation", "zbook", "notebook"],
+        "ordinateur": ["pc", "laptop", "portable", "workstation", "zbook", "notebook"],
+        "laptop": ["ordinateur", "pc", "portable", "zbook", "notebook"],
+        "portable": ["ordinateur", "laptop", "pc", "zbook"],
+        "electronique": ["mobilite", "projecteur", "moniteur", "ssd", "wifi", "manette"],
+        "tech": ["electronique", "mobilite", "ordinateur", "laptop", "ssd"],
+        "gaming": ["manette", "ps3", "projecteur", "mp3", "led"],
         "telephone": ["smartphone", "samsung", "xcover"],
         "phone": ["smartphone", "samsung"],
+        "vetement": ["mode", "robe", "ensemble", "jogging", "haut", "jupe"],
+        "vetements": ["mode", "robe", "ensemble", "jogging", "haut", "jupe"],
+        "habit": ["mode", "robe", "ensemble", "jogging"],
+        "habits": ["mode", "robe", "ensemble", "jogging"],
+        "chaussure": ["talon", "babouche", "chaussures"],
+        "parfum": ["brume", "cosmetic"],
+        "beaute": ["cosmetic", "parfum", "masque", "lait", "savon"],
     }
-    extra = []
-    for tok in list(tokens):
-        extra.extend(synonyms.get(tok, []))
-    tokens = list(dict.fromkeys(tokens + extra))
+    expanded = list(stems)
+    for tok in list(stems):
+        expanded.extend(synonyms.get(tok, []))
+        # stem of synonym keys
+        for k, vals in synonyms.items():
+            if tok == k or _stem_fr(tok) == k:
+                expanded.extend(vals)
+    tokens = list(dict.fromkeys(expanded))
     price_hint = extract_price_from_text(query)
 
     if not tokens and price_hint is None:
         return []
+
+    # Filtre ville éventuel (douala, garoua, yaounde…)
+    city_hint = None
+    for t in raw_tokens:
+        if t in {
+            "douala", "yaounde", "yaoundé", "garoua", "bafoussam", "bamenda",
+            "limbe", "kribi", "ngaoundere", "maroua", "ebolowa", "bertoua",
+        }:
+            city_hint = t
+            break
 
     scored: List[Tuple[float, dict]] = []
     for p in products:
@@ -169,96 +207,53 @@ def filter_products(products: List[dict], query: str, limit: int = 8) -> List[di
         desc = _norm(str(p.get("description") or ""))
         slug = _norm(p.get("slug") or "")
         shop = _norm(p.get("shop_name") or "")
-        blob = f"{name} {cat} {desc} {slug} {shop}"
+        city = _norm(p.get("shop_city") or p.get("city") or "")
+        loc = _norm(p.get("shop_location") or p.get("location") or "")
+        blob = f"{name} {cat} {desc} {slug} {shop} {city} {loc}"
         score = 0.0
+
+        if city_hint and city:
+            if city_hint in city or city in city_hint:
+                score += 5
+            else:
+                # ville demandée mais produit ailleurs : pénalité forte
+                score -= 3
+
         for tok in tokens:
-            if tok == name:
-                score += 10
-            elif name.startswith(tok) or tok in name.split():
-                score += 6
-            elif tok in name:
-                # évite "pc" dans un mot long hors sujet
-                score += 3 if len(tok) >= 3 else 0
-            elif tok in cat:
-                score += 4
-            elif len(tok) >= 3 and tok in blob:
+            if not tok:
+                continue
+            st = _stem_fr(tok)
+            if tok == name or st == name:
+                score += 12
+            elif name.startswith(st) or st.startswith(name[: max(3, len(name))]):
+                score += 7
+            elif st in name.split() or tok in name.split():
+                score += 8
+            elif len(st) >= 3 and st in name:
+                score += 5
+            elif len(st) >= 3 and st in cat:
+                score += 5
+            elif len(st) >= 4 and st in desc:
+                score += 3
+            elif len(st) >= 3 and st in blob:
                 score += 1
+
         if price_hint is not None:
             try:
                 pr = float(p.get("price") or 0)
                 diff = abs(pr - price_hint)
                 if diff < 1:
-                    score += 6
-                elif price_hint and diff <= price_hint * 0.15:
+                    score += 8
+                elif price_hint and diff <= max(500, price_hint * 0.15):
                     score += 2
             except (TypeError, ValueError):
                 pass
+
         if score > 0:
             scored.append((score, p))
 
     scored.sort(key=lambda x: -x[0])
     return [p for _, p in scored[:limit]]
-
-
-
-    tokens = [t for t in re.split(r"\W+", q) if len(t) > 1]
-    stop = {
-        "les", "des", "une", "pour", "avec", "dans", "sur", "cherche", "cherchee",
-        "montre", "montrer", "veux", "voudrais", "quel", "quelle", "prix", "produit",
-        "produits", "bonjour", "salut", "hello", "besoin", "interesse", "interessee",
-        "conseillez", "conseiller", "propos", "sujet", "fcfa", "cfa", "article",
-        "articles", "disponible", "dispo", "peut", "moi", "plus", "donne",
-    }
-    tokens = [t for t in tokens if t not in stop]
-    # Synonymes FR marketplace
-    synonyms = {
-        "pc": ["ordinateur", "laptop", "portable", "workstation", "zbook"],
-        "ordinateur": ["pc", "laptop", "portable", "workstation", "zbook"],
-        "laptop": ["ordinateur", "pc", "portable", "zbook"],
-        "electronique": ["electronique", "mobilite", "projecteur", "moniteur", "ssd", "wifi"],
-        "gaming": ["manette", "ps3", "projecteur", "mp3"],
-        "telephone": ["smartphone", "samsung", "xcover"],
-        "phone": ["smartphone", "samsung"],
-    }
-    extra = []
-    for tok in list(tokens):
-        extra.extend(synonyms.get(tok, []))
-    tokens = list(dict.fromkeys(tokens + extra))
-    price_hint = extract_price_from_text(query)
-
-    scored: List[Tuple[float, dict]] = []
-    for p in products:
-        name = _norm(p.get("name") or "")
-        blob = " ".join(
-            _norm(str(p.get(k) or ""))
-            for k in ("name", "description", "category", "shop_name", "slug")
-        )
-        score = 0.0
-        for t in tokens:
-            if t == name:
-                score += 8
-            elif name.startswith(t) or t in name:
-                score += 4
-            elif t in blob:
-                score += 1
-        if price_hint is not None:
-            try:
-                pr = float(p.get("price") or 0)
-                diff = abs(pr - price_hint)
-                if diff < 1:
-                    score += 6
-                elif diff <= price_hint * 0.15:
-                    score += 2
-            except (TypeError, ValueError):
-                pass
-        if score > 0:
-            scored.append((score, p))
-
-    scored.sort(key=lambda x: -x[0])
-    if scored:
-        return [p for _, p in scored[:limit]]
-    return products[:limit]
-
 
 
 def format_price_fr(price) -> str:
@@ -291,8 +286,9 @@ def product_card_dict(p: dict) -> dict:
         "slug": slug,
         "image": p.get("image"),
         "shop_name": p.get("shop_name"),
+        "shop_city": p.get("shop_city") or p.get("city"),
+        "shop_location": p.get("shop_location") or p.get("location"),
         "category": p.get("category"),
-        "in_stock": p.get("in_stock", True),
         "url": f"{settings.EXPREX_FRONTEND_URL}/product/{slug}" if slug else None,
     }
 
@@ -473,55 +469,18 @@ def structured_matches_reply(matches: List[dict], *, query: str = "") -> str:
     lines = ["Voici ce que je trouve :"]
     for p in matches[:5]:
         shop = (p.get("shop_name") or "").strip()
+        city = (p.get("shop_city") or p.get("city") or "").strip()
         price = format_price_fr(p.get("price"))
         line = f"• {p.get('name')} : {price} FCFA"
+        extra = []
         if shop:
-            line += f" ({shop})"
+            extra.append(shop)
+        if city:
+            extra.append(city)
+        if extra:
+            line += f" ({', '.join(extra)})"
         lines.append(line)
     return "\n".join(lines)
-
-
-
-
-
-    # Intentions qui NE demandent PAS de cartes
-    no_card = (
-        "bonjour", "salut", "hello", "bonsoir", "hey", "merci", "thanks",
-        "au revoir", "bye", "ok ", " okay", "daccord", "d'accord",
-    )
-    # message très court purement social
-    tokens = [t for t in re.split(r"\W+", msg) if t]
-    if len(tokens) <= 2 and any(w in msg for w in ("bonjour", "salut", "hello", "merci", "ok")):
-        return False
-
-    # Catégories / navigation sans demande produit
-    cat_only = any(w in msg for w in ("categorie", "categories", "rayon", "rayons"))
-    product_intent = any(
-        w in msg
-        for w in (
-            "produit", "article", "robe", "talon", "prix", "combien", "dispo", "disponible",
-            "stock", "montre", "montrer", "cherche", "cherchee", "veux", "voudrais",
-            "conseille", "recommande", "similaire", "alternative", "propose", "option",
-            "interesse", "interesse", "acheter", "commande", "fiche", "voir",
-            "ssd", "ordinateur", "chaussure", "parfum", "ensemble", "jupe", "haut",
-        )
-    )
-    if cat_only and not product_intent:
-        return False
-
-    if any(w in msg for w in ("vendeur", "vendeurs", "boutique", "boutiques")) and not product_intent:
-        # "quelles boutiques" / "info vendeur" → pas de cartes produit
-        return False
-
-    if product_intent:
-        return True
-    # "je m'intéresse à X" / conseils
-    if any(w in msg for w in ("interesse", "conseille", "que me", "ce produit", "cet article")):
-        return True
-    # matches catalogue forts + question ouverte
-    if has_matches and any(w in msg for w in ("quoi", "quel", "quelle", "lesquels", "propose", "avoir")):
-        return True
-    return False
 
 
 
