@@ -38,6 +38,7 @@ export type ChatMessage = {
   session_id: string;
   role: string;
   content: string;
+  rich_json?: string | null;
   created_at?: string;
 };
 
@@ -56,6 +57,11 @@ export const chatbotApi = {
     shop_id?: string | null;
     shop_slug?: string | null;
     product_slug?: string | null;
+    product_name?: string | null;
+    product_price?: number | null;
+    product_description?: string | null;
+    product_id?: string | null;
+    product_image?: string | null;
   }): Promise<ChatSendResult> => {
     const body = {
       visitor_id: getVisitorId(),
@@ -65,6 +71,11 @@ export const chatbotApi = {
       shop_id: opts.shop_id || undefined,
       shop_slug: opts.shop_slug || undefined,
       product_slug: opts.product_slug || undefined,
+      product_name: opts.product_name || undefined,
+      product_price: opts.product_price ?? undefined,
+      product_description: opts.product_description || undefined,
+      product_id: opts.product_id || undefined,
+      product_image: opts.product_image || undefined,
     };
     const r = await api.post('/chatbot/message', body);
     const data = r.data as ChatSendResult;

@@ -9,7 +9,6 @@ _client = None
 
 
 def _get_client():
-    """Client OpenAI réutilisé (évite de recréer la connexion à chaque message)."""
     global _client
     if _client is None:
         from openai import AsyncOpenAI
@@ -27,9 +26,14 @@ async def generate_reply(
     history: List[Dict[str, str]],
     user_message: str,
     products_for_mock: Optional[list] = None,
+    focused_product: Optional[dict] = None,
 ) -> str:
     if settings.LLM_MOCK or not settings.OPENAI_API_KEY:
-        return mock_reply(user_message, products_for_mock or [])
+        return mock_reply(
+            user_message,
+            products_for_mock or [],
+            focused_product=focused_product,
+        )
 
     messages = [{"role": "system", "content": system_prompt}]
     for m in history[-settings.MAX_HISTORY_MESSAGES :]:
@@ -44,12 +48,15 @@ async def generate_reply(
         resp = await client.chat.completions.create(
             model=settings.OPENAI_MODEL,
             messages=messages,
-            temperature=settings.LLM_TEMPERATURE,
+            temperature=min(settings.LLM_TEMPERATURE, 0.35),
             max_tokens=settings.LLM_MAX_TOKENS,
         )
         text = (resp.choices[0].message.content or "").strip()
         return text or "Je n'ai pas pu formuler de réponse. Reformulez votre question."
     except Exception as e:
         print(f"[llm] error: {e}")
-        # Fallback mock pour ne pas bloquer l'UI
-        return mock_reply(user_message, products_for_mock or [])
+        return mock_reply(
+            user_message,
+            products_for_mock or [],
+            focused_product=focused_product,
+        )

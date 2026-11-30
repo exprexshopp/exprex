@@ -1,16 +1,24 @@
-"""Contexte LLM + recherche catalogue légère."""
+"""Contexte LLM + recherche catalogue robuste + réponses structurées."""
 
 from __future__ import annotations
 
 import json
 import re
-from typing import List, Optional
+import unicodedata
+from typing import List, Optional, Tuple
 
 from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.models.catalog import CatalogSnapshot
 from app.services import catalog_cache
+
+
+def _norm(s: str) -> str:
+    """Minuscules + suppression accents pour matching FR."""
+    s = (s or "").lower().strip()
+    s = unicodedata.normalize("NFD", s)
+    return "".join(c for c in s if unicodedata.category(c) != "Mn")
 
 
 def _parse_products(raw: Optional[str]) -> List[dict]:
@@ -29,7 +37,7 @@ def load_catalog_products(
     shop_id: Optional[str] = None,
     limit: Optional[int] = None,
 ) -> List[dict]:
-    limit = limit or settings.CATALOG_PROMPT_LIMIT
+    """Charge le snapshot COMPLET (pas tronqué) pour la recherche."""
     scopes: List[str] = []
     if shop_id:
         scopes.append(f"shop:{shop_id}")
@@ -38,8 +46,8 @@ def load_catalog_products(
     for scope in scopes:
         cached = catalog_cache.get(scope)
         if cached is not None:
-            return cached[:limit]
-
+            products = cached
+            break
         snap = (
             db.query(CatalogSnapshot)
             .filter(CatalogSnapshot.scope == scope)
@@ -49,41 +57,170 @@ def load_catalog_products(
             products = _parse_products(snap.products_json)
             if products:
                 catalog_cache.set(scope, products)
-                return products[:limit]
-    return []
+                break
+    else:
+        products = []
+
+    if limit is not None:
+        return products[:limit]
+    return products
+
+
+def find_product(
+    products: List[dict],
+    *,
+    slug: Optional[str] = None,
+    name: Optional[str] = None,
+    price: Optional[float] = None,
+) -> Optional[dict]:
+    if not products:
+        return None
+    if slug:
+        s = _norm(slug)
+        for p in products:
+            if _norm(p.get("slug") or "") == s or _norm(p.get("id") or "") == s:
+                return p
+    if name:
+        n = _norm(name)
+        candidates = [p for p in products if _norm(p.get("name") or "") == n]
+        if price is not None and candidates:
+            for p in candidates:
+                try:
+                    if abs(float(p.get("price") or 0) - float(price)) < 1:
+                        return p
+                except (TypeError, ValueError):
+                    pass
+        if candidates:
+            return candidates[0]
+        # partial name
+        scored = []
+        for p in products:
+            pn = _norm(p.get("name") or "")
+            if n and n in pn:
+                try:
+                    pr = float(p.get("price") or 0)
+                except (TypeError, ValueError):
+                    pr = 0
+                bonus = 10 if price is not None and abs(pr - float(price)) < 1 else 0
+                scored.append((len(n) + bonus, p))
+        if scored:
+            scored.sort(key=lambda x: -x[0])
+            return scored[0][1]
+    return None
+
+
+def extract_price_from_text(text: str) -> Optional[float]:
+    """Extrait un prix type 8500, 8 500, 8 500 FCFA."""
+    if not text:
+        return None
+    # espaces insécables / fines
+    t = text.replace("\u202f", " ").replace("\xa0", " ")
+    m = re.search(r"(\d[\d\s]{0,12})\s*(?:fcfa|cfa|f\b)?", t, re.I)
+    if not m:
+        return None
+    digits = re.sub(r"\D", "", m.group(1))
+    if not digits:
+        return None
+    try:
+        return float(digits)
+    except ValueError:
+        return None
 
 
 def filter_products(products: List[dict], query: str, limit: int = 8) -> List[dict]:
-    """Filtre simple par mots-clés (nom, description, catégorie, boutique)."""
-    q = (query or "").lower().strip()
-    if not q or not products:
+    q = _norm(query or "")
+    if not products:
+        return []
+    if not q:
         return products[:limit]
 
-    tokens = [t for t in re.split(r"\W+", q) if len(t) > 2]
-    # enlever mots vides FR
+    tokens = [t for t in re.split(r"\W+", q) if len(t) > 1]
     stop = {
         "les", "des", "une", "pour", "avec", "dans", "sur", "cherche", "cherchee",
         "montre", "montrer", "veux", "voudrais", "quel", "quelle", "prix", "produit",
-        "produits", "bonjour", "salut", "hello", "besoin",
+        "produits", "bonjour", "salut", "hello", "besoin", "interesse", "interessee",
+        "conseillez", "conseiller", "propos", "sujet", "fcfa", "cfa", "article",
+        "articles", "disponible", "dispo", "peut", "moi", "plus", "donne",
     }
     tokens = [t for t in tokens if t not in stop]
-    if not tokens:
-        return products[:limit]
+    price_hint = extract_price_from_text(query)
 
-    scored: List[tuple] = []
+    scored: List[Tuple[float, dict]] = []
     for p in products:
+        name = _norm(p.get("name") or "")
         blob = " ".join(
-            str(p.get(k) or "")
+            _norm(str(p.get(k) or ""))
             for k in ("name", "description", "category", "shop_name", "slug")
-        ).lower()
-        score = sum(1 for t in tokens if t in blob)
-        # budget approximatif : "moins de 10000" etc. ignoré ici (LLM gère)
-        if score:
+        )
+        score = 0.0
+        for t in tokens:
+            if t == name:
+                score += 8
+            elif name.startswith(t) or t in name:
+                score += 4
+            elif t in blob:
+                score += 1
+        if price_hint is not None:
+            try:
+                pr = float(p.get("price") or 0)
+                diff = abs(pr - price_hint)
+                if diff < 1:
+                    score += 6
+                elif diff <= price_hint * 0.15:
+                    score += 2
+            except (TypeError, ValueError):
+                pass
+        if score > 0:
             scored.append((score, p))
+
     scored.sort(key=lambda x: -x[0])
     if scored:
         return [p for _, p in scored[:limit]]
     return products[:limit]
+
+
+def list_categories(products: List[dict]) -> List[str]:
+    cats = []
+    seen = set()
+    for p in products:
+        c = (p.get("category") or "").strip()
+        if c and c not in seen:
+            seen.add(c)
+            cats.append(c)
+    return cats
+
+
+def product_card_dict(p: dict) -> dict:
+    slug = p.get("slug") or p.get("id")
+    return {
+        "id": p.get("id"),
+        "name": p.get("name"),
+        "price": p.get("price"),
+        "slug": slug,
+        "image": p.get("image"),
+        "shop_name": p.get("shop_name"),
+        "category": p.get("category"),
+        "in_stock": p.get("in_stock", True),
+        "url": f"{settings.EXPREX_FRONTEND_URL}/product/{slug}" if slug else None,
+    }
+
+
+def build_rich_payload(
+    *,
+    focused: Optional[dict] = None,
+    recommendations: Optional[List[dict]] = None,
+) -> str:
+    cards = []
+    if focused:
+        cards.append(product_card_dict(focused))
+    for p in recommendations or []:
+        pid = p.get("id") or p.get("slug")
+        if focused and pid == (focused.get("id") or focused.get("slug")):
+            continue
+        cards.append(product_card_dict(p))
+        if len(cards) >= 6:
+            break
+    return json.dumps({"type": "product_cards", "products": cards}, ensure_ascii=False)
 
 
 def build_system_prompt(
@@ -91,109 +228,141 @@ def build_system_prompt(
     products: List[dict],
     shop_name: Optional[str] = None,
     product_focus: Optional[str] = None,
+    focused_product: Optional[dict] = None,
+    categories: Optional[List[str]] = None,
 ) -> str:
+    ordered = list(products)
+    if focused_product:
+        fid = focused_product.get("id") or focused_product.get("slug")
+        ordered = [focused_product] + [
+            p for p in ordered if (p.get("id") or p.get("slug")) != fid
+        ]
+
     lines = []
-    for p in products[: settings.CATALOG_PROMPT_LIMIT]:
+    for p in ordered[: settings.CATALOG_PROMPT_LIMIT]:
         stock = "en stock" if p.get("in_stock", True) else "rupture"
         price = p.get("price", 0)
         slug = p.get("slug") or p.get("id")
-        link = f"{settings.EXPREX_FRONTEND_URL}/product/{slug}" if slug else ""
         shop = p.get("shop_name") or ""
-        line = f"- {p.get('name')} | {price} FCFA | {stock}"
+        line = f"- id:{p.get('id')} | {p.get('name')} | {price} FCFA | {stock}"
         if shop:
-            line += f" | boutique: {shop}"
+            line += f" | boutique:{shop}"
         if p.get("category"):
-            line += f" | cat: {p['category']}"
+            line += f" | cat:{p['category']}"
         if p.get("description"):
-            line += f" | {str(p['description'])[:100]}"
-        if link:
-            line += f" | lien: {link}"
+            line += f" | {str(p['description'])[:80]}"
+        if slug:
+            line += f" | slug:{slug}"
         lines.append(line)
 
-    catalog = "\n".join(lines) if lines else "Catalogue en cours de synchronisation."
+    catalog = "\n".join(lines) if lines else "Catalogue vide — invite à parcourir le site."
+    cats = ", ".join(categories or list_categories(products)[:12]) or "non listées"
 
-    focus = ""
+    focus_block = ""
+    if focused_product:
+        fp = focused_product
+        focus_block = f"""
+=== PRODUIT CONSULTÉ (PRIORITÉ ABSOLUE) ===
+Nom: {fp.get('name')}
+Prix: {fp.get('price')} FCFA
+Stock: {"en stock" if fp.get("in_stock", True) else "rupture"}
+Boutique: {fp.get("shop_name") or "—"}
+Catégorie: {fp.get("category") or "—"}
+Description: {str(fp.get("description") or "")[:300]}
+Slug: {fp.get("slug") or fp.get("id")}
+Lien: {settings.EXPREX_FRONTEND_URL}/product/{fp.get("slug") or fp.get("id")}
+
+Règle: réponds D'ABORD sur CE produit (prix exact, description, stock, boutique).
+Ne dis JAMAIS qu'il n'existe pas s'il est listé ici. Alternatives seulement après, clairement séparées.
+"""
+    elif product_focus:
+        focus_block = f"\nProduit demandé (slug): {product_focus}. Cherche-le dans le catalogue.\n"
     if shop_name:
-        focus += f"\nContexte page : boutique « {shop_name} »."
-    if product_focus:
-        focus += f"\nProduit consulté : {product_focus}."
+        focus_block += f"Contexte boutique page: « {shop_name} ».\n"
 
-    return f"""Tu es **Exprex AI Shopping**, l'assistant d'achat intégré à la plateforme Exprex ({settings.EXPREX_FRONTEND_URL}).
+    return f"""Tu es **Exprex AI Shopping**, assistant d'achat sur {settings.EXPREX_FRONTEND_URL}.
 
-Rôle :
-- Aider les visiteurs à découvrir, comparer et choisir des produits du marketplace.
-- Répondre en français, court et clair (2–5 phrases max sauf liste produits).
-- Inclure le lien fiche produit quand tu recommandes un article.
-- Ne jamais inventer prix, stock ou boutique hors catalogue fourni.
-- Si le catalogue est vide, le dire et inviter à parcourir le site.
+FORMAT DE RÉPONSE (obligatoire) :
+1. 1–3 phrases claires en français.
+2. Pour chaque produit recommandé, UNE ligne exacte :
+   • Nom — prix FCFA (stock) — boutique
+   (le front affichera des cartes ; n'invente pas de long paragraphe par produit)
+3. Pas de listes numérotées verbeuses. Pas de "bonne qualité" générique.
+4. N'invente JAMAIS un prix, stock, nom ou boutique hors catalogue.
+5. Si le PRODUIT CONSULTÉ est fourni : confirme-le d'abord avec son prix exact.
+6. Si rien ne correspond : dis-le brièvement et propose 2–3 articles proches du catalogue.
+7. Questions catégories → liste les catégories fournies.
+8. Ne promets pas livraison/paiement hors infos catalogue.
 
-Règles :
-- Canal unique : chat web Exprex (pas WhatsApp).
-- Pas de promesse de livraison / paiement hors infos fournies.
-- Ton amical, utile, concis.
-{focus}
-
-Catalogue (snapshot) :
+Catégories connues : {cats}
+{focus_block}
+Catalogue (extrait à utiliser exclusivement) :
 {catalog}
 """
 
 
-def mock_reply(user_message: str, products: List[dict]) -> str:
-    msg = (user_message or "").lower().strip()
+def mock_reply(
+    user_message: str,
+    products: List[dict],
+    focused_product: Optional[dict] = None,
+) -> str:
+    msg = _norm(user_message or "")
+
+    if any(w in msg for w in ("categorie", "categories", "catégorie", "catégories")):
+        cats = list_categories(products)
+        if cats:
+            return "Catégories disponibles :\n" + "\n".join(f"• {c}" for c in cats)
+        return "Les catégories se synchronisent. Parcourez le catalogue sur Exprex."
+
+    if focused_product:
+        p = focused_product
+        stock = "en stock" if p.get("in_stock", True) else "en rupture"
+        parts = [
+            f"**{p.get('name')}** — {p.get('price')} FCFA ({stock}).",
+        ]
+        if p.get("shop_name"):
+            parts.append(f"Boutique : {p.get('shop_name')}.")
+        if p.get("description"):
+            parts.append(str(p.get("description"))[:180])
+        slug = p.get("slug") or p.get("id")
+        if slug:
+            parts.append(f"Fiche : {settings.EXPREX_FRONTEND_URL}/product/{slug}")
+        alts = filter_products(
+            [x for x in products if (x.get("id") or x.get("slug")) != (p.get("id") or p.get("slug"))],
+            p.get("name") or user_message,
+            limit=3,
+        )
+        if alts:
+            parts.append("Autres options proches :")
+            for a in alts:
+                parts.append(
+                    f"• {a.get('name')} — {a.get('price')} FCFA"
+                    + (f" ({a.get('shop_name')})" if a.get("shop_name") else "")
+                )
+        return "\n".join(parts)
+
     matched = filter_products(products, user_message, limit=4)
 
     if any(w in msg for w in ("bonjour", "salut", "hello", "bonsoir", "hey")):
         hint = ""
         if products:
-            hint = f" Exemples : {', '.join(p.get('name', '?') for p in products[:3])}."
-        return (
-            "Bonjour ! Je suis l'assistant Exprex. "
-            "Indiquez une catégorie, un budget ou un nom de produit."
-            + hint
-        )
-
-    if matched and any(
-        w in msg
-        for w in (
-            "prix",
-            "produit",
-            "cherche",
-            "montre",
-            "dispo",
-            "disponible",
-            "combien",
-            "recommande",
-            "veux",
-            "besoin",
-        )
-    ):
-        parts = []
-        for p in matched:
-            slug = p.get("slug") or p.get("id")
-            link = f"{settings.EXPREX_FRONTEND_URL}/product/{slug}" if slug else ""
-            price = p.get("price", 0)
-            stock = "en stock" if p.get("in_stock", True) else "rupture"
-            line = f"• {p.get('name')} — {price} FCFA ({stock})"
-            if link:
-                line += f" → {link}"
-            parts.append(line)
-        return "Voici ce que je trouve :\n" + "\n".join(parts)
+            hint = f" Exemples : {', '.join(str(p.get('name')) for p in products[:3])}."
+        return "Bonjour ! Je suis l'assistant Exprex. Indiquez un produit, une catégorie ou un budget." + hint
 
     if matched:
-        names = ", ".join(p.get("name", "?") for p in matched[:3])
-        return (
-            f"D'après le catalogue : {names}. "
-            "Demandez le prix, la dispo ou un lien vers la fiche."
-        )
+        lines = ["Voici ce que je trouve :"]
+        for p in matched:
+            stock = "en stock" if p.get("in_stock", True) else "rupture"
+            line = f"• {p.get('name')} — {p.get('price')} FCFA ({stock})"
+            if p.get("shop_name"):
+                line += f" — {p.get('shop_name')}"
+            lines.append(line)
+        return "\n".join(lines)
 
     if products:
         return (
-            "Je n'ai pas trouvé d'article exact. "
-            f"Suggestions : {', '.join(p.get('name', '?') for p in products[:3])}. "
-            "Reformulez avec un mot-clé (ex. chaussures, téléphone…)."
+            "Pas d'article exact pour cette recherche. "
+            f"Suggestions : {', '.join(str(p.get('name')) for p in products[:3])}."
         )
 
-    return (
-        "Catalogue pas encore synchronisé. "
-        "Parcourez les catégories sur Exprex ou réessayez dans un instant."
-    )
+    return "Catalogue pas encore synchronisé. Réessayez dans un instant ou parcourez Exprex."

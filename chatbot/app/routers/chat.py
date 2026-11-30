@@ -23,6 +23,10 @@ from app.services.context import (
     build_system_prompt,
     load_catalog_products,
     filter_products,
+    find_product,
+    list_categories,
+    build_rich_payload,
+    extract_price_from_text,
 )
 from app.services.llm import generate_reply
 from app.utils.ids import new_id
@@ -152,22 +156,57 @@ async def send_message(payload: ChatSendIn, db: Session = Depends(get_db)):
     db.add(user_msg)
     db.flush()
 
-    # Catalogue + focus produits pertinents pour le prompt
+    # Catalogue complet pour recherche (non tronqué)
     all_products = load_catalog_products(db, shop_id=session.shop_id)
+
+    focused_product = find_product(
+        all_products,
+        slug=session.product_slug or getattr(payload, "product_slug", None),
+        name=getattr(payload, "product_name", None),
+        price=getattr(payload, "product_price", None),
+    )
+    # Fallback : infos page produit envoyées par le front (hors snapshot)
+    if not focused_product and (
+        getattr(payload, "product_slug", None) or getattr(payload, "product_name", None)
+    ):
+        focused_product = {
+            "id": getattr(payload, "product_id", None) or getattr(payload, "product_slug", None),
+            "slug": getattr(payload, "product_slug", None),
+            "name": getattr(payload, "product_name", None) or getattr(payload, "product_slug", None),
+            "price": getattr(payload, "product_price", None) or 0,
+            "description": getattr(payload, "product_description", None) or "",
+            "image": getattr(payload, "product_image", None),
+            "in_stock": True,
+            "shop_name": session.shop_slug,
+            "shop_id": session.shop_id,
+        }
+    # Prix dans le texte si pas de focus
+    if not focused_product:
+        price_hint = extract_price_from_text(text)
+        focused_product = find_product(all_products, name=None, price=price_hint) if False else None
+
     focused = filter_products(all_products, text, limit=settings.CATALOG_PROMPT_LIMIT)
-    # garder un peu de diversité si filtre trop étroit
-    if len(focused) < 5 and all_products:
-        seen = {p.get("id") for p in focused}
+    if focused_product:
+        fid = focused_product.get("id") or focused_product.get("slug")
+        focused = [focused_product] + [
+            p for p in focused if (p.get("id") or p.get("slug")) != fid
+        ]
+    if len(focused) < 8 and all_products:
+        seen = {p.get("id") or p.get("slug") for p in focused}
         for p in all_products:
-            if p.get("id") not in seen:
+            key = p.get("id") or p.get("slug")
+            if key not in seen:
                 focused.append(p)
-            if len(focused) >= min(15, settings.CATALOG_PROMPT_LIMIT):
+                seen.add(key)
+            if len(focused) >= min(20, settings.CATALOG_PROMPT_LIMIT):
                 break
 
     system = build_system_prompt(
         products=focused,
         shop_name=session.shop_slug,
         product_focus=session.product_slug,
+        focused_product=focused_product,
+        categories=list_categories(all_products),
     )
 
     history_rows = (
@@ -191,6 +230,12 @@ async def send_message(payload: ChatSendIn, db: Session = Depends(get_db)):
         history=history,
         user_message=text,
         products_for_mock=focused or all_products,
+        focused_product=focused_product,
+    )
+
+    rich = build_rich_payload(
+        focused=focused_product,
+        recommendations=focused[:6] if focused else all_products[:4],
     )
 
     bot_msg = ChatMessage(
@@ -198,6 +243,7 @@ async def send_message(payload: ChatSendIn, db: Session = Depends(get_db)):
         session_id=session.id,
         role="assistant",
         content=reply_text,
+        rich_json=rich,
     )
     db.add(bot_msg)
     session.last_message_at = datetime.now(timezone.utc)

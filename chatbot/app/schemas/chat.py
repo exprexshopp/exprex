@@ -35,6 +35,11 @@ class ChatSendIn(BaseModel):
     shop_id: Optional[str] = None
     shop_slug: Optional[str] = None
     product_slug: Optional[str] = None
+    product_name: Optional[str] = None
+    product_price: Optional[float] = None
+    product_description: Optional[str] = None
+    product_id: Optional[str] = None
+    product_image: Optional[str] = None
 
 
 class MessageOut(BaseModel):

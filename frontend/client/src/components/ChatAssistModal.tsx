@@ -80,6 +80,11 @@ export function ChatAssistModal() {
         shop_id: product?.shop_id,
         shop_slug: product?.shop_slug,
         product_slug: product?.slug,
+        product_name: product?.name,
+        product_price: product?.price,
+        product_description: product?.description,
+        product_id: product?.id,
+        product_image: product?.image,
       });
       setMessages((prev) => {
         const withoutLocal = prev.filter((m) => !String(m.id).startsWith('local_'));
@@ -149,13 +154,16 @@ export function ChatAssistModal() {
               className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}
             >
               <div
-                className={`max-w-[85%] px-3 py-2 rounded-2xl text-sm ${
+                className={`max-w-[90%] px-3 py-2 rounded-2xl text-sm ${
                   m.role === 'user'
                     ? 'bg-indigo-600 text-white rounded-br-md'
-                    : 'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-bl-md'
+                    : 'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-bl-md space-y-2'
                 }`}
               >
-                {m.content}
+                <p className="whitespace-pre-wrap break-words">{m.content}</p>
+                {m.role === 'assistant' && m.rich_json && (
+                  <ProductCardsFromRich richJson={m.rich_json} />
+                )}
               </div>
             </div>
           ))}
