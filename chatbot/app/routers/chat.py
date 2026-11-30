@@ -32,6 +32,7 @@ from app.services.context import (
     structured_focus_reply,
     structured_matches_reply,
     products_mentioned_in_text,
+    is_meta_or_social,
 )
 from app.services.llm import generate_reply
 from app.utils.ids import new_id
@@ -165,6 +166,48 @@ async def send_message(payload: ChatSendIn, db: Session = Depends(get_db)):
     all_products = load_catalog_products(db, shop_id=session.shop_id)
 
     msg_l = (text or "").lower()
+
+    # Messages sociaux / identité : réponse courte, PAS de cartes produit
+    if is_meta_or_social(text):
+        if any(w in msg_l for w in ("bonjour", "salut", "hello", "bonsoir", "hey")):
+            reply_text = (
+                "Bonjour ! Je suis l'assistant Exprex. "
+                "Indiquez un produit, une catégorie ou un budget."
+            )
+        elif any(w in msg_l for w in ("qui es", "qui etes", "c'est quoi", "aide")):
+            reply_text = (
+                "Je suis l'assistant shopping Exprex. "
+                "Je vous aide à trouver des articles sur le catalogue "
+                "(prix, boutiques, catégories). Que cherchez-vous ?"
+            )
+        elif any(w in msg_l for w in ("merci", "thanks")):
+            reply_text = "Avec plaisir. Dites-moi si vous cherchez un autre article."
+        elif any(w in msg_l for w in ("comment vas", "ca va", "ça va", "comment allez")):
+            reply_text = "Très bien, merci. Comment puis-je vous aider sur Exprex ?"
+        else:
+            reply_text = (
+                "Je suis là pour vous aider à trouver des produits sur Exprex. "
+                "Indiquez un nom d'article, une catégorie ou un budget."
+            )
+        reply_text = sanitize_assistant_text(reply_text)
+        bot_msg = ChatMessage(
+            id=new_id("msg_"),
+            session_id=session.id,
+            role="assistant",
+            content=reply_text,
+            rich_json=None,
+        )
+        db.add(bot_msg)
+        session.last_message_at = datetime.now(timezone.utc)
+        db.commit()
+        db.refresh(user_msg)
+        db.refresh(bot_msg)
+        return ChatSendOut(
+            session_id=session.id,
+            user_message=_msg_out(user_msg),
+            assistant_message=_msg_out(bot_msg),
+        )
+
     interest_about_page = any(
         w in msg_l
         for w in (

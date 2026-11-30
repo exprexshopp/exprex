@@ -1,6 +1,6 @@
 /**
- * Mini-cartes produit depuis rich_json de l'assistant Exprex.
- * Utilisé par ChatAssistModal et ExprexChatWidget.
+ * Mini-cartes produit depuis rich_json (max 5).
+ * Importé par ChatAssistModal / ExprexChatWidget — doit être déployé avec eux.
  */
 import React from 'react';
 
@@ -23,7 +23,7 @@ export function parseRichProducts(richJson?: string | null): RichProduct[] {
     const data = typeof richJson === 'string' ? JSON.parse(richJson) : richJson;
     let products: RichProduct[] = [];
     if (Array.isArray(data)) products = data;
-    else if (Array.isArray(data?.products)) products = data.products;
+    else if (Array.isArray((data as any)?.products)) products = (data as any).products;
     return (products || []).filter((p) => p && (p.name || p.slug)).slice(0, MAX_PRODUCT_CARDS);
   } catch {
     return [];
@@ -90,3 +90,5 @@ export function ProductCardsFromRich({
     </div>
   );
 }
+
+export default ProductCardsFromRich;

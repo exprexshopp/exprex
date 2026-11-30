@@ -138,6 +138,28 @@ def _stem_fr(token: str) -> str:
     return t
 
 
+
+def is_meta_or_social(text: str) -> bool:
+    """Salutations, identité, politesse : pas de recherche catalogue."""
+    msg = _norm(text or "").strip()
+    if not msg:
+        return True
+    if len(msg) < 3:
+        return True
+    social = (
+        "bonjour", "salut", "hello", "bonsoir", "hey", "merci", "thanks",
+        "ok", "daccord", "d'accord", "oui", "non", "yes", "no",
+        "comment vas", "ca va", "ça va", "comment allez",
+        "qui es tu", "qui etes", "tu es qui", "c'est quoi",
+        "comment tu marche", "comment ca marche", "aide moi",
+        "t'es con", "tes con", "nul", "idiot",
+    )
+    if any(msg == w or msg.startswith(w + " ") or w in msg for w in social):
+        # Exception: "comment ca marche" is meta about the platform
+        return True
+    return False
+
+
 def filter_products(products: List[dict], query: str, limit: int = 8) -> List[dict]:
     """Produits pertinents uniquement. Liste vide si aucun match réel."""
     q = _norm(query or "")
@@ -249,7 +271,7 @@ def filter_products(products: List[dict], query: str, limit: int = 8) -> List[di
             except (TypeError, ValueError):
                 pass
 
-        if score > 0:
+        if score >= 3:
             scored.append((score, p))
 
     scored.sort(key=lambda x: -x[0])
@@ -336,11 +358,10 @@ def build_system_prompt(
 
     lines = []
     for p in ordered[: settings.CATALOG_PROMPT_LIMIT]:
-        stock = "en stock" if p.get("in_stock", True) else "rupture"
         price = p.get("price", 0)
         slug = p.get("slug") or p.get("id")
         shop = p.get("shop_name") or ""
-        line = f"- id:{p.get('id')} | {p.get('name')} | {price} FCFA | {stock}"
+        line = f"- id:{p.get('id')} | {p.get('name')} | {price} FCFA"
         if shop:
             line += f" | boutique:{shop}"
         if p.get("category"):
@@ -361,15 +382,14 @@ def build_system_prompt(
 === PRODUIT CONSULTÉ (PRIORITÉ ABSOLUE) ===
 Nom: {fp.get('name')}
 Prix: {fp.get('price')} FCFA
-Stock: {"en stock" if fp.get("in_stock", True) else "rupture"}
 Boutique: {fp.get("shop_name") or "-"}
 Catégorie: {fp.get("category") or "-"}
 Description: {str(fp.get("description") or "")[:300]}
 Slug: {fp.get("slug") or fp.get("id")}
-Lien: {settings.EXPREX_FRONTEND_URL}/product/{fp.get("slug") or fp.get("id")}
 
-Règle: réponds D'ABORD sur CE produit (prix exact, description, stock, boutique).
+Règle: réponds D'ABORD sur CE produit (prix exact, description, boutique).
 Ne dis JAMAIS qu'il n'existe pas s'il est listé ici. Alternatives seulement après, clairement séparées.
+N'utilise JAMAIS le caractère — ni les mots "en stock" / "rupture".
 """
     elif product_focus:
         focus_block = f"\nProduit demandé (slug): {product_focus}. Cherche-le dans le catalogue.\n"
@@ -379,18 +399,21 @@ Ne dis JAMAIS qu'il n'existe pas s'il est listé ici. Alternatives seulement apr
     return f"""Tu es **Exprex AI Shopping**, assistant d'achat sur {settings.EXPREX_FRONTEND_URL}.
 
 FORMAT DE RÉPONSE (obligatoire) :
-1. 1–3 phrases claires en français.
-2. Pour chaque produit recommandé, UNE ligne exacte :
+1. Ton professionnel, clair et agréable. 1 à 3 phrases max, puis listes courtes si besoin.
+2. Pour chaque produit recommandé, UNE ligne :
    • Nom : prix FCFA (boutique)
-   (le front affichera des cartes ; n'invente pas de long paragraphe par produit)
-3. Pas de listes numérotées verbeuses. Pas de "bonne qualité" générique.
-4. N'invente JAMAIS un prix, stock, nom ou boutique hors catalogue.
+3. Pas de listes numérotées verbeuses. Pas de formules vagues ("bonne qualité", "idéal pour vous").
+4. N'invente JAMAIS un prix, nom ou boutique hors catalogue.
 5. Si le PRODUIT CONSULTÉ est fourni : confirme-le d'abord avec son prix exact.
 6. Si rien ne correspond : dis-le brièvement et propose 2–3 articles proches du catalogue.
 7. Questions catégories → liste les catégories fournies.
-8. Ne promets pas livraison/paiement hors infos catalogue.
-9. INTERDICTION ABSOLUE : aucun lien URL, aucun markdown [texte](url), aucun caractère tiret long (—). Utilise ":" ou "-". Ne mentionne jamais le stock. Les fiches s’affichent en cartes séparées côté interface.
-10. Si un PRODUIT CONSULTÉ est listé, ne dis JAMAIS qu’il est absent du catalogue.
+8. Ne promets pas livraison ni paiement hors infos catalogue.
+9. INTERDICTIONS ABSOLUES :
+   - jamais le caractère "—" (tiret long) ni "–" : utilise ":" ou une virgule
+   - jamais "en stock", "rupture", "disponible", "indisponible" ni toute mention de stock
+   - aucun lien URL, aucun markdown [texte](url)
+   Les fiches produit s'affichent automatiquement en cartes sous le message.
+10. Si un PRODUIT CONSULTÉ est listé, ne dis JAMAIS qu'il est absent du catalogue.
 
 Catégories connues : {cats}
 {focus_block}
@@ -474,7 +497,7 @@ def structured_matches_reply(matches: List[dict], *, query: str = "") -> str:
             "Je ne trouve pas d'article correspondant dans le catalogue. "
             "Essayez un autre mot-clé (ex. robe, talon, parfum) ou une catégorie."
         )
-    lines = ["Voici ce que je trouve :"]
+    lines = ["Voici les articles correspondants :"]
     for p in matches[:5]:
         shop = (p.get("shop_name") or "").strip()
         city = (p.get("shop_city") or p.get("city") or "").strip()
@@ -488,8 +511,7 @@ def structured_matches_reply(matches: List[dict], *, query: str = "") -> str:
         if extra:
             line += f" ({', '.join(extra)})"
         lines.append(line)
-    return "\n".join(lines)
-
+    return sanitize_assistant_text("\n".join(lines))
 
 
 def strip_markdown_links(text: str) -> str:
@@ -499,80 +521,108 @@ def strip_markdown_links(text: str) -> str:
 
 def sanitize_assistant_text(text: str) -> str:
     """
-    Nettoyage obligatoire de toute réponse utilisateur :
-    - aucun tiret cadratin / demi-cadratin (— –)
-    - aucun lien markdown ni URL produit
-    - aucune mention de stock
-    - pas de phrase « cartes ci-dessous »
+    Nettoyage obligatoire de toute réponse assistant :
+    - aucun tiret cadratin / demi-cadratin (— –) ni double tiret --
+    - aucun lien markdown ni URL
+    - aucune mention de stock / disponibilité
+    - espaces et ponctuation propres, ton professionnel
     """
     if not text:
         return text
+
     # Liens markdown [label](url)
     text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)
-    # URLs
+    # URLs nues
     text = re.sub(r"https?://[^\s\)]+", "", text)
-    # Tirets typographiques interdits
-    text = text.replace("\u2014", ":").replace("—", ":")
-    text = text.replace("\u2013", "-").replace("–", "-")
-    # Mentions stock
-    text = re.sub(
-        r"\s*\(\s*(en\s+stock|rupture(?:\s+de\s+stock)?)\s*\)",
-        "",
-        text,
-        flags=re.I,
-    )
-    text = re.sub(r"\b(en stock|rupture de stock)\b", "", text, flags=re.I)
-    # Phrase résiduelle
+
+    # Tous les tirets longs / typographiques → deux-points ou tiret simple
+    for ch in (
+        "\u2014",  # —
+        "\u2013",  # –
+        "\u2015",  # ―
+        "\u2212",  # −
+        "\u00ad",  # soft hyphen
+        "—",
+        "–",
+        "―",
+        "−",
+    ):
+        text = text.replace(ch, ":")
+    # Double tiret ASCII souvent utilisé comme tiret long
+    text = re.sub(r"\s*--\s*", " : ", text)
+
+    # Mentions de stock / disponibilité (toutes variantes courantes)
+    stock_patterns = [
+        r"\s*\(\s*(en\s+stock|hors\s+stock|rupture(?:\s+de\s+stock)?|disponible|indisponible)\s*\)",
+        r"\b(en\s+stock|hors\s+stock|rupture(?:\s+de\s+stock)?|stock\s+disponible|stock\s+épuisé)\b",
+        r"\b(disponible\s+immédiatement|actuellement\s+disponible|plus\s+disponible)\b",
+        r"\bStock\s*:\s*[^\n.]+",
+        r"\bDisponibilité\s*:\s*[^\n.]+",
+    ]
+    for pat in stock_patterns:
+        text = re.sub(pat, "", text, flags=re.I)
+
+    # Phrases inutiles sur les cartes UI
     text = re.sub(
         r"Les fiches sont disponibles sous forme de cartes ci-dessous\.?\s*",
         "",
         text,
         flags=re.I,
     )
+    text = re.sub(
+        r"(Voir|Consultez)\s+(la\s+)?(fiche|carte)s?\s+(ci-dessous|ci-dessus)\.?\s*",
+        "",
+        text,
+        flags=re.I,
+    )
+
+    # Espaces / ponctuation
     text = re.sub(r"[ \t]{2,}", " ", text)
     text = re.sub(r" *\n *", "\n", text)
     text = re.sub(r"\n{3,}", "\n\n", text)
-    # Nettoyer " : :" éventuels
     text = re.sub(r":\s*:", ":", text)
+    text = re.sub(r"\s+([,.;:!?])", r"\1", text)
+    text = re.sub(r"\(\s*\)", "", text)
+    text = re.sub(r"\s+,", ",", text)
+    # Ponctuation résiduelle après suppressions
+    text = re.sub(r"\.{2,}", ".", text)
+    text = re.sub(r"\s+\.", ".", text)
+    text = re.sub(r"\.\s*\.", ".", text)
+    text = re.sub(r":\s*\.", ":", text)
+    # Lignes
+    lines = [ln.strip() for ln in text.split("\n")]
+    text = "\n".join(ln for ln in lines if ln)
+    text = re.sub(r"\n{3,}", "\n\n", text)
     return text.strip()
 
 
 
 
 def structured_focus_reply(focused: dict, alternatives: Optional[List[dict]] = None) -> str:
-    """Réponse déterministe produit consulté (sans stock, sans tiret cadratin)."""
+    """Réponse déterministe produit consulté (propre, sans stock, sans tiret long)."""
     name = focused.get("name") or "Cet article"
     price = format_price_fr(focused.get("price"))
     shop = (focused.get("shop_name") or "").strip()
-    desc = (focused.get("description") or "").strip()
+    city = (focused.get("shop_city") or focused.get("city") or "").strip()
+    desc = str(focused.get("description") or "").strip()
     lines = [f"{name} : {price} FCFA."]
-    if shop:
-        lines.append(f"Boutique : {shop}.")
+    if shop or city:
+        loc = " · ".join(x for x in (shop, city) if x)
+        lines.append(f"Proposé par {loc}.")
     if desc:
-        lines.append(desc[:160])
-    fid = focused.get("id") or focused.get("slug")
-    fname = _norm(focused.get("name") or "")
-    fcat = _norm(focused.get("category") or "")
-    clean_alts = []
-    for a in alternatives or []:
-        if (a.get("id") or a.get("slug")) == fid:
-            continue
-        an = _norm(a.get("name") or "")
-        ac = _norm(a.get("category") or "")
-        if fname and (fname in an or an in fname):
-            clean_alts.append(a)
-        elif fcat and ac and fcat == ac:
-            clean_alts.append(a)
-        if len(clean_alts) >= 3:
-            break
-    if clean_alts:
-        lines.append("Options proches :")
-        for a in clean_alts:
-            lines.append(
-                f"• {a.get('name')} : {format_price_fr(a.get('price'))} FCFA"
-            )
-    return "\n".join(lines)
-
+        # une seule phrase courte
+        short = desc[:160].rsplit(" ", 1)[0] if len(desc) > 160 else desc
+        short = short.rstrip(".,;:") + "."
+        lines.append(short)
+    alts = list(alternatives or [])[:4]
+    if alts:
+        lines.append("Autres options proches :")
+        for a in alts:
+            line = f"• {a.get('name')} : {format_price_fr(a.get('price'))} FCFA"
+            if a.get("shop_name"):
+                line += f" ({a.get('shop_name')})"
+            lines.append(line)
+    return sanitize_assistant_text("\n".join(lines))
 
 
 
@@ -599,9 +649,6 @@ def mock_reply(
             parts.append(f"Boutique : {p.get('shop_name')}.")
         if p.get("description"):
             parts.append(str(p.get("description"))[:180])
-        slug = p.get("slug") or p.get("id")
-        if slug:
-            parts.append(f"Fiche : {settings.EXPREX_FRONTEND_URL}/product/{slug}")
         alts = filter_products(
             [x for x in products if (x.get("id") or x.get("slug")) != (p.get("id") or p.get("slug"))],
             p.get("name") or user_message,
@@ -625,7 +672,7 @@ def mock_reply(
         return "Bonjour ! Je suis l'assistant Exprex. Indiquez un produit, une catégorie ou un budget." + hint
 
     if matched:
-        lines = ["Voici ce que je trouve :"]
+        lines = ["Voici les articles correspondants :"]
         for p in matched:
             line = f"• {p.get('name')} : {format_price_fr(p.get('price'))} FCFA"
             if p.get("shop_name"):
