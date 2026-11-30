@@ -140,7 +140,7 @@ def _stem_fr(token: str) -> str:
 
 
 def is_meta_or_social(text: str) -> bool:
-    """Salutations, identité, politesse : pas de recherche catalogue."""
+    """Salutations, identité, politesse, refus vague : pas de recherche catalogue."""
     msg = _norm(text or "").strip()
     if not msg:
         return True
@@ -150,14 +150,84 @@ def is_meta_or_social(text: str) -> bool:
         "bonjour", "salut", "hello", "bonsoir", "hey", "merci", "thanks",
         "ok", "daccord", "d'accord", "oui", "non", "yes", "no",
         "comment vas", "ca va", "ça va", "comment allez",
-        "qui es tu", "qui etes", "tu es qui", "c'est quoi",
-        "comment tu marche", "comment ca marche", "aide moi",
-        "t'es con", "tes con", "nul", "idiot",
+        "qui es tu", "qui etes", "tu es qui", "c'est quoi", "cest quoi",
+        "comment tu marche", "comment ca marche", "comment ça marche", "aide moi",
+        "t'es con", "tes con", "nul", "idiot", "aurevoir", "a plus",
     )
     if any(msg == w or msg.startswith(w + " ") or w in msg for w in social):
-        # Exception: "comment ca marche" is meta about the platform
+        return True
+    # Refus / rejet sans nouveau besoin produit
+    reject = (
+        "j'en veux pas", "jen veux pas", "je n'en veux pas", "pas ca", "pas ça",
+        "je veux pas", "nan", "nope", "laisse tomber", "autre chose",
+    )
+    if any(w in msg for w in reject) and not any(
+        w in msg for w in ("robe", "talon", "pc", "ordinateur", "parfum", "chaussure")
+    ):
         return True
     return False
+
+
+def is_categories_intent(text: str) -> bool:
+    """Ex: quel categories sont disponible, propose moi les categories, pas de produits."""
+    msg = _norm(text or "")
+    if not msg:
+        return False
+    has_cat = any(
+        w in msg
+        for w in (
+            "categorie", "categories", "catégorie", "catégories", "rubrique", "rubriques",
+        )
+    )
+    if not has_cat:
+        return False
+    # Si l'utilisateur veut explicitement des produits d'une catégorie nommée + "dans la categorie X"
+    # on laisse la recherche produit si un nom de produit clair est présent.
+    return True
+
+
+def is_shops_intent(text: str) -> bool:
+    """Ex: boutiques disponibles, quels vendeurs, liste des shops."""
+    msg = _norm(text or "")
+    if not msg:
+        return False
+    return any(
+        w in msg
+        for w in (
+            "boutique", "boutiques", "vendeur", "vendeurs", "shop", "shops",
+            "magasin", "magasins", "marchand", "marchands",
+        )
+    ) and not any(
+        # "boutique X produit" reste une recherche produit
+        w in msg
+        for w in ("robe", "talon", "pc", "ordinateur", "parfum", "prix de", "montre moi")
+    )
+
+
+def is_rejection_intent(text: str) -> bool:
+    msg = _norm(text or "")
+    return any(
+        w in msg
+        for w in (
+            "j'en veux pas", "jen veux pas", "je n'en veux pas", "pas de produit",
+            "pas de produits", "sans produit", "sans produits", "pas ca", "pas ça",
+            "je veux pas", "autre chose", "laisse tomber",
+        )
+    )
+
+
+def list_shops(products: List[dict], limit: int = 20) -> List[str]:
+    """Noms de boutiques distincts présents dans le snapshot catalogue."""
+    seen = set()
+    out = []
+    for p in products or []:
+        name = (p.get("shop_name") or "").strip()
+        if name and name.lower() not in seen:
+            seen.add(name.lower())
+            out.append(name)
+            if len(out) >= limit:
+                break
+    return out
 
 
 def filter_products(products: List[dict], query: str, limit: int = 8) -> List[dict]:
@@ -173,9 +243,12 @@ def filter_products(products: List[dict], query: str, limit: int = 8) -> List[di
         "prix", "produit", "produits", "bonjour", "salut", "hello", "besoin",
         "interesse", "interessee", "conseillez", "conseiller", "propos", "propose",
         "sujet", "fcfa", "cfa", "article", "articles", "disponible", "dispo",
-        "peut", "moi", "plus", "donne", "lien", "fiche", "voir", "avoir", "sont",
+        "disponibles", "peut", "moi", "plus", "donne", "lien", "fiche", "voir", "avoir", "sont",
         "catalogue", "recommande", "recommander", "trouve", "trouver", "pres",
         "chez", "vers", "entre", "aussi", "tres", "bien", "tout", "tous",
+        "categorie", "categories", "categorie", "pas", "rien", "aucun", "aucune",
+        "boutique", "boutiques", "vendeur", "vendeurs", "liste", "listes",
+        "jen", "veux", "nan", "non", "svp", "sil", "plait", "s'il",
     }
     tokens = [t for t in raw_tokens if t not in stop]
     # stems + pluriels

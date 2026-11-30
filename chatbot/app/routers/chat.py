@@ -33,6 +33,10 @@ from app.services.context import (
     structured_matches_reply,
     products_mentioned_in_text,
     is_meta_or_social,
+    is_categories_intent,
+    is_shops_intent,
+    is_rejection_intent,
+    list_shops,
 )
 from app.services.llm import generate_reply
 from app.utils.ids import new_id
@@ -299,37 +303,80 @@ async def send_message(payload: ChatSendIn, db: Session = Depends(get_db)):
     else:
         recs = list(matched[:4])
 
+    # Intentions conversationnelles (prioritaires sur la recherche produit)
+    categories_q = is_categories_intent(text)
+    shops_q = is_shops_intent(text)
+    rejection_q = is_rejection_intent(text)
+
     product_intent = any(
         w in msg_l
         for w in (
-            "intéresse", "interesse", "conseille", "recommande", "propose",
-            "cherche", "montre", "prix", "dispo", "disponible", "produit", "article",
+            "intéresse", "interesse", "conseille", "recommande",
+            "cherche", "montre", "prix",
             "robe", "talon", "pc", "ordinateur", "chaussure", "parfum", "ensemble",
             "gaming", "électronique", "electronique", "ssd", "budget",
+            "projecteur", "moniteur", "laptop", "telephone", "smartphone",
         )
     )
+    # "propose" seul ne force pas le mode produit si on demande des catégories
+    if "propose" in msg_l and not categories_q and not shops_q:
+        product_intent = True
+    if any(w in msg_l for w in ("produit", "article")) and not categories_q and not shops_q:
+        # "pas de produits" = rejection, pas intent produit
+        if not rejection_q:
+            product_intent = True
+
     greeting = any(
         msg_l.strip() == w or msg_l.strip().startswith(w + " ")
         for w in ("bonjour", "salut", "hello", "bonsoir", "hey")
-    )
-    categories_q = any(
-        w in msg_l for w in ("categorie", "catégorie", "categories", "catégories")
     )
 
     reply_text = ""
     rich = None
 
-    if greeting and len(msg_l) < 40 and not product_intent:
+    # 1) Catégories (même si "disponible" / "propose" dans la phrase)
+    if categories_q:
+        cats = list_categories(all_products)
+        if cats:
+            reply_text = (
+                "Voici les catégories disponibles sur Exprex :\n"
+                + "\n".join(f"• {c}" for c in cats)
+                + "\n\nIndiquez une catégorie ou un nom de produit pour afficher des articles."
+            )
+        else:
+            reply_text = (
+                "Les catégories se synchronisent. "
+                "Réessayez dans un instant ou parcourez l'accueil Exprex."
+            )
+        # Jamais de cartes produit pour une question catégories
+        matched = []
+        focused_product = None
+    # 2) Boutiques / vendeurs
+    elif shops_q:
+        shops = list_shops(all_products)
+        if shops:
+            reply_text = (
+                "Boutiques présentes sur le catalogue :\n"
+                + "\n".join(f"• {s}" for s in shops)
+                + "\n\nDonnez le nom d'une boutique ou d'un produit pour affiner."
+            )
+        else:
+            reply_text = "Aucune boutique n'est encore listée dans le catalogue synchronisé."
+        matched = []
+        focused_product = None
+    # 3) Refus ("j'en veux pas", "pas de produits")
+    elif rejection_q and not product_intent:
+        reply_text = (
+            "D'accord. Dites-moi plutôt une catégorie, un budget "
+            "ou le nom d'un article que vous recherchez."
+        )
+        matched = []
+        focused_product = None
+    elif greeting and len(msg_l) < 40 and not product_intent:
         reply_text = (
             "Bonjour ! Je suis l'assistant Exprex. "
             "Indiquez un produit, une catégorie ou un budget."
         )
-    elif categories_q and not product_intent:
-        cats = list_categories(all_products)
-        if cats:
-            reply_text = "Catégories disponibles :\n" + "\n".join(f"• {c}" for c in cats)
-        else:
-            reply_text = "Parcourez les catégories depuis la page d'accueil Exprex."
     elif not all_products:
         reply_text = (
             "Le catalogue est momentanément indisponible. "
