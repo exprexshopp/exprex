@@ -163,32 +163,72 @@ async def send_message(payload: ChatSendIn, db: Session = Depends(get_db)):
     # Catalogue complet
     all_products = load_catalog_products(db, shop_id=session.shop_id)
 
-    focused_product = find_product(
-        all_products,
-        slug=session.product_slug or getattr(payload, "product_slug", None),
-        name=getattr(payload, "product_name", None),
-        price=getattr(payload, "product_price", None),
+    msg_l = (text or "").lower()
+    interest_about_page = any(
+        w in msg_l
+        for w in (
+            "intéresse", "interesse", "conseille", "que me",
+            "ce produit", "cet article", "ce prix",
+        )
     )
-    if not focused_product and (
-        getattr(payload, "product_slug", None) or getattr(payload, "product_name", None)
-    ):
-        focused_product = {
-            "id": getattr(payload, "product_id", None) or getattr(payload, "product_slug", None),
-            "slug": getattr(payload, "product_slug", None),
-            "name": getattr(payload, "product_name", None) or getattr(payload, "product_slug", None),
-            "price": getattr(payload, "product_price", None) or 0,
-            "description": getattr(payload, "product_description", None) or "",
-            "image": getattr(payload, "product_image", None),
-            "in_stock": True,
-            "shop_name": getattr(payload, "shop_slug", None) or session.shop_slug,
-            "shop_id": session.shop_id,
-            "category": None,
-        }
 
-    query_for_filter = text
-    if focused_product and focused_product.get("name"):
-        query_for_filter = f"{focused_product.get('name')} {text}"
-    matched = filter_products(all_products, query_for_filter, limit=8)
+    # Produit envoyé par le front (fiche ouverte) — ne s'applique QUE si le message
+    # parle encore de ce produit. Sinon "pc" / "yes" garderaient la Robe de la session.
+    payload_slug = getattr(payload, "product_slug", None)
+    payload_name = getattr(payload, "product_name", None)
+    session_slug = session.product_slug
+
+    def _resolve_product(slug, name, price, image, desc, pid):
+        found = find_product(
+            all_products, slug=slug, name=name, price=price
+        )
+        if found:
+            return found
+        if slug or name:
+            return {
+                "id": pid or slug,
+                "slug": slug,
+                "name": name or slug,
+                "price": price or 0,
+                "description": desc or "",
+                "image": image,
+                "in_stock": True,
+                "shop_name": getattr(payload, "shop_slug", None) or session.shop_slug,
+                "shop_id": session.shop_id,
+                "category": None,
+            }
+        return None
+
+    candidate = None
+    if payload_slug or payload_name:
+        candidate = _resolve_product(
+            payload_slug,
+            payload_name,
+            getattr(payload, "product_price", None),
+            getattr(payload, "product_image", None),
+            getattr(payload, "product_description", None),
+            getattr(payload, "product_id", None),
+        )
+    elif session_slug:
+        candidate = find_product(all_products, slug=session_slug)
+
+    focused_product = None
+    if candidate:
+        cname = (candidate.get("name") or "").lower()
+        cslug = (candidate.get("slug") or "").lower()
+        relates = False
+        if cname and cname in msg_l:
+            relates = True
+        if cslug and cslug.replace("-", " ") in msg_l:
+            relates = True
+        if interest_about_page and (payload_slug or payload_name):
+            # Message type "Je m'intéresse à …" depuis la fiche ouverte
+            relates = True
+        if relates:
+            focused_product = candidate
+
+    # Recherche : uniquement le texte utilisateur (pas le nom du produit de session)
+    matched = filter_products(all_products, text, limit=8)
     if focused_product:
         fid = focused_product.get("id") or focused_product.get("slug")
         matched = [focused_product] + [
@@ -215,7 +255,6 @@ async def send_message(payload: ChatSendIn, db: Session = Depends(get_db)):
     else:
         recs = list(matched[:4])
 
-    msg_l = (text or "").lower()
     product_intent = any(
         w in msg_l
         for w in (
@@ -253,6 +292,7 @@ async def send_message(payload: ChatSendIn, db: Session = Depends(get_db)):
             "Réessayez dans un instant ou parcourez les produits sur Exprex."
         )
     elif product_intent or focused_product:
+        # focused_product seulement si message lié (voir ci-dessus)
         card_products = []
         if focused_product and any(
             w in msg_l

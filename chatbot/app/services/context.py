@@ -143,6 +143,20 @@ def filter_products(products: List[dict], query: str, limit: int = 8) -> List[di
         "fiche", "voir", "avoir", "sont", "dans", "catalogue",
     }
     tokens = [t for t in tokens if t not in stop]
+    # Synonymes FR marketplace
+    synonyms = {
+        "pc": ["ordinateur", "laptop", "portable", "workstation", "zbook"],
+        "ordinateur": ["pc", "laptop", "portable", "workstation", "zbook"],
+        "laptop": ["ordinateur", "pc", "portable", "zbook"],
+        "electronique": ["electronique", "mobilite", "projecteur", "moniteur", "ssd", "wifi"],
+        "gaming": ["manette", "ps3", "projecteur", "mp3"],
+        "telephone": ["smartphone", "samsung", "xcover"],
+        "phone": ["smartphone", "samsung"],
+    }
+    extra = []
+    for tok in list(tokens):
+        extra.extend(synonyms.get(tok, []))
+    tokens = list(dict.fromkeys(tokens + extra))
     price_hint = extract_price_from_text(query)
 
     if not tokens and price_hint is None:
@@ -196,6 +210,20 @@ def filter_products(products: List[dict], query: str, limit: int = 8) -> List[di
         "articles", "disponible", "dispo", "peut", "moi", "plus", "donne",
     }
     tokens = [t for t in tokens if t not in stop]
+    # Synonymes FR marketplace
+    synonyms = {
+        "pc": ["ordinateur", "laptop", "portable", "workstation", "zbook"],
+        "ordinateur": ["pc", "laptop", "portable", "workstation", "zbook"],
+        "laptop": ["ordinateur", "pc", "portable", "zbook"],
+        "electronique": ["electronique", "mobilite", "projecteur", "moniteur", "ssd", "wifi"],
+        "gaming": ["manette", "ps3", "projecteur", "mp3"],
+        "telephone": ["smartphone", "samsung", "xcover"],
+        "phone": ["smartphone", "samsung"],
+    }
+    extra = []
+    for tok in list(tokens):
+        extra.extend(synonyms.get(tok, []))
+    tokens = list(dict.fromkeys(tokens + extra))
     price_hint = extract_price_from_text(query)
 
     scored: List[Tuple[float, dict]] = []
