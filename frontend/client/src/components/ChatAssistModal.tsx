@@ -1,6 +1,6 @@
 /**
  * Modal assistant IA (chat plateforme) — distinct de WhatsAppModal (commande vendeur).
- * Ouverture via événement global: window.dispatchEvent(new CustomEvent('exprex:open-chat', { detail: { product } }))
+ * Cartes produit via rich_json (ProductCardsFromRich).
  */
 import React, { useEffect, useRef, useState } from 'react';
 import { X, Bot, Send, Loader2 } from 'lucide-react';
@@ -15,6 +15,69 @@ export const EXPREX_OPEN_CHAT = 'exprex:open-chat';
 export function openExprexChat(product?: Product | null) {
   window.dispatchEvent(
     new CustomEvent(EXPREX_OPEN_CHAT, { detail: { product: product ?? null } })
+  );
+}
+
+/** Cartes produit cliquables depuis rich_json de l'assistant */
+function ProductCardsFromRich({ richJson }: { richJson?: string | null }) {
+  if (!richJson) return null;
+  let products: Array<{
+    id?: string;
+    name?: string;
+    price?: number;
+    slug?: string;
+    image?: string;
+    shop_name?: string;
+    url?: string;
+  }> = [];
+  try {
+    const data = JSON.parse(richJson);
+    products = Array.isArray(data?.products) ? data.products : [];
+  } catch {
+    return null;
+  }
+  if (!products.length) return null;
+
+  return (
+    <div className="flex flex-col gap-1.5 mt-1">
+      {products.slice(0, 5).map((p) => {
+        const href = p.url || (p.slug ? `/product/${p.slug}` : undefined);
+        const key = p.id || p.slug || p.name || Math.random().toString(36);
+        const card = (
+          <div className="flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-600 bg-slate-50 dark:bg-slate-900/60 p-2 text-left hover:border-indigo-400 transition-colors">
+            {p.image ? (
+              <img
+                src={p.image}
+                alt=""
+                className="w-11 h-11 rounded-lg object-cover shrink-0 bg-slate-200"
+              />
+            ) : (
+              <div className="w-11 h-11 rounded-lg bg-indigo-100 dark:bg-indigo-900/40 shrink-0" />
+            )}
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                {p.name}
+              </p>
+              {p.price != null && (
+                <p className="text-[11px] text-indigo-600 dark:text-indigo-400 font-bold">
+                  {Number(p.price).toLocaleString('fr-FR')} FCFA
+                </p>
+              )}
+              {p.shop_name && (
+                <p className="text-[10px] text-slate-500 truncate">{p.shop_name}</p>
+              )}
+            </div>
+          </div>
+        );
+        return href ? (
+          <a key={key} href={href} className="block no-underline">
+            {card}
+          </a>
+        ) : (
+          <div key={key}>{card}</div>
+        );
+      })}
+    </div>
   );
 }
 
@@ -82,7 +145,7 @@ export function ChatAssistModal() {
         product_slug: product?.slug,
         product_name: product?.name,
         product_price: product?.price,
-        product_description: product?.description,
+        product_description: (product as any)?.description,
         product_id: product?.id,
         product_image: product?.image,
       });
@@ -115,6 +178,7 @@ export function ChatAssistModal() {
               <span className="text-white font-bold">Assistant Exprex</span>
             </div>
             <button
+              type="button"
               onClick={onClose}
               className="p-1.5 rounded-full bg-white/20 hover:bg-white/30 transition-colors"
             >
@@ -126,7 +190,7 @@ export function ChatAssistModal() {
               {product.image && (
                 <img
                   src={product.image}
-                  alt={product.name}
+                  alt=""
                   className="w-14 h-14 rounded-xl object-cover shrink-0"
                 />
               )}
@@ -138,7 +202,7 @@ export function ChatAssistModal() {
             </div>
           )}
           {!product && (
-            <p className="text-indigo-100 text-sm">Chat libre sur le marketplace</p>
+            <p className="text-indigo-100 text-xs">Assistant sur toute la plateforme</p>
           )}
         </div>
 
@@ -161,7 +225,7 @@ export function ChatAssistModal() {
                 }`}
               >
                 <p className="whitespace-pre-wrap break-words">{m.content}</p>
-                {m.role === 'assistant' && m.rich_json && (
+                {m.role === 'assistant' && (
                   <ProductCardsFromRich richJson={m.rich_json} />
                 )}
               </div>
