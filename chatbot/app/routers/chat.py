@@ -27,6 +27,9 @@ from app.services.context import (
     list_categories,
     build_rich_payload,
     extract_price_from_text,
+    strip_markdown_links,
+    structured_focus_reply,
+    should_attach_product_cards,
 )
 from app.services.llm import generate_reply
 from app.utils.ids import new_id
@@ -185,58 +188,99 @@ async def send_message(payload: ChatSendIn, db: Session = Depends(get_db)):
         price_hint = extract_price_from_text(text)
         focused_product = find_product(all_products, name=None, price=price_hint) if False else None
 
-    focused = filter_products(all_products, text, limit=settings.CATALOG_PROMPT_LIMIT)
+    # Recherche stricte — pas de padding avec produits hors sujet
+    query_for_filter = text
+    if focused_product and focused_product.get("name"):
+        query_for_filter = f"{focused_product.get('name')} {text}"
+    focused = filter_products(all_products, query_for_filter, limit=8)
     if focused_product:
         fid = focused_product.get("id") or focused_product.get("slug")
         focused = [focused_product] + [
             p for p in focused if (p.get("id") or p.get("slug")) != fid
         ]
-    if len(focused) < 8 and all_products:
-        seen = {p.get("id") or p.get("slug") for p in focused}
-        for p in all_products:
+
+    # Cartes : produit focus + similaires uniquement (même nom / catégorie)
+    recs = []
+    if focused_product:
+        fname = (focused_product.get("name") or "").lower()
+        fcat = (focused_product.get("category") or "").lower()
+        fid = focused_product.get("id") or focused_product.get("slug")
+        for p in focused + all_products:
             key = p.get("id") or p.get("slug")
-            if key not in seen:
-                focused.append(p)
-                seen.add(key)
-            if len(focused) >= min(20, settings.CATALOG_PROMPT_LIMIT):
+            if key == fid:
+                continue
+            pn = (p.get("name") or "").lower()
+            pc = (p.get("category") or "").lower()
+            if fname and (fname in pn or pn in fname):
+                recs.append(p)
+            elif fcat and pc == fcat and len(recs) < 2:
+                recs.append(p)
+            if len(recs) >= 4:
                 break
+    else:
+        recs = focused[:4]
 
-    system = build_system_prompt(
-        products=focused,
-        shop_name=session.shop_slug,
-        product_focus=session.product_slug,
-        focused_product=focused_product,
-        categories=list_categories(all_products),
+    # Intention : faut-il afficher des cartes produit ?
+    show_cards = should_attach_product_cards(
+        text,
+        has_matches=bool(focused_product or focused),
     )
 
-    history_rows = (
-        db.query(ChatMessage)
-        .filter(ChatMessage.session_id == session.id)
-        .order_by(ChatMessage.created_at.desc())
-        .limit(settings.MAX_HISTORY_MESSAGES)
-        .all()
+    # Template déterministe seulement si intention produit + produit connu
+    interest = any(
+        w in (text or "").lower()
+        for w in (
+            "intéresse", "interesse", "conseille", "que me",
+            "ce produit", "cet article", "prix", "dispo", "disponible",
+        )
     )
-    history = [
-        {
-            "role": m.role if m.role in ("user", "assistant") else "user",
-            "content": m.content,
-        }
-        for m in reversed(history_rows)
-        if m.id != user_msg.id
-    ]
+    if focused_product and interest and show_cards:
+        reply_text = structured_focus_reply(
+            focused_product,
+            alternatives=recs if show_cards else [],
+        )
+    else:
+        # Ne pas forcer le produit focus dans le prompt si pas d'intention produit
+        system = build_system_prompt(
+            products=focused if focused else all_products[: settings.CATALOG_PROMPT_LIMIT],
+            shop_name=session.shop_slug,
+            product_focus=session.product_slug if show_cards else None,
+            focused_product=focused_product if show_cards else None,
+            categories=list_categories(all_products),
+        )
+        history_rows = (
+            db.query(ChatMessage)
+            .filter(ChatMessage.session_id == session.id)
+            .order_by(ChatMessage.created_at.desc())
+            .limit(settings.MAX_HISTORY_MESSAGES)
+            .all()
+        )
+        history = [
+            {
+                "role": m.role if m.role in ("user", "assistant") else "user",
+                "content": m.content,
+            }
+            for m in reversed(history_rows)
+            if m.id != user_msg.id
+        ]
+        reply_text = await generate_reply(
+            system_prompt=system,
+            history=history,
+            user_message=text,
+            products_for_mock=(focused or all_products) if show_cards else [],
+            focused_product=focused_product if show_cards else None,
+        )
 
-    reply_text = await generate_reply(
-        system_prompt=system,
-        history=history,
-        user_message=text,
-        products_for_mock=focused or all_products,
-        focused_product=focused_product,
-    )
+    # Jamais de liens texte dans le corps
+    reply_text = strip_markdown_links(reply_text or "")
 
-    rich = build_rich_payload(
-        focused=focused_product,
-        recommendations=focused[:6] if focused else all_products[:4],
-    )
+    # Cartes uniquement si pertinent
+    rich = None
+    if show_cards and (focused_product or recs or focused):
+        rich = build_rich_payload(
+            focused=focused_product if show_cards else None,
+            recommendations=recs if show_cards else [],
+        )
 
     bot_msg = ChatMessage(
         id=new_id("msg_"),

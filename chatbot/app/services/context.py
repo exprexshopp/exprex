@@ -293,12 +293,122 @@ FORMAT DE RÉPONSE (obligatoire) :
 6. Si rien ne correspond : dis-le brièvement et propose 2–3 articles proches du catalogue.
 7. Questions catégories → liste les catégories fournies.
 8. Ne promets pas livraison/paiement hors infos catalogue.
+9. INTERDICTION ABSOLUE : aucun lien URL, aucun markdown [texte](url). Les fiches s’affichent en cartes séparées côté interface.
+10. Si un PRODUIT CONSULTÉ est listé, ne dis JAMAIS qu’il est absent du catalogue.
 
 Catégories connues : {cats}
 {focus_block}
 Catalogue (extrait à utiliser exclusivement) :
 {catalog}
 """
+
+
+def should_attach_product_cards(user_message: str, *, has_matches: bool = False) -> bool:
+    """
+    Cartes produit uniquement si l'intention porte sur des articles.
+    Pas de cartes pour: salutations, catégories seules, questions vendeurs génériques, merci, etc.
+    """
+    msg = _norm(user_message or "")
+    if not msg:
+        return False
+
+    # Intentions qui NE demandent PAS de cartes
+    no_card = (
+        "bonjour", "salut", "hello", "bonsoir", "hey", "merci", "thanks",
+        "au revoir", "bye", "ok ", " okay", "daccord", "d'accord",
+    )
+    # message très court purement social
+    tokens = [t for t in re.split(r"\W+", msg) if t]
+    if len(tokens) <= 2 and any(w in msg for w in ("bonjour", "salut", "hello", "merci", "ok")):
+        return False
+
+    # Catégories / navigation sans demande produit
+    cat_only = any(w in msg for w in ("categorie", "categories", "rayon", "rayons"))
+    product_intent = any(
+        w in msg
+        for w in (
+            "produit", "article", "robe", "talon", "prix", "combien", "dispo", "disponible",
+            "stock", "montre", "montrer", "cherche", "cherchee", "veux", "voudrais",
+            "conseille", "recommande", "similaire", "alternative", "propose", "option",
+            "interesse", "interesse", "acheter", "commande", "fiche", "voir",
+            "ssd", "ordinateur", "chaussure", "parfum", "ensemble", "jupe", "haut",
+        )
+    )
+    if cat_only and not product_intent:
+        return False
+
+    if any(w in msg for w in ("vendeur", "vendeurs", "boutique", "boutiques")) and not product_intent:
+        # "quelles boutiques" / "info vendeur" → pas de cartes produit
+        return False
+
+    if product_intent:
+        return True
+    # "je m'intéresse à X" / conseils
+    if any(w in msg for w in ("interesse", "conseille", "que me", "ce produit", "cet article")):
+        return True
+    # matches catalogue forts + question ouverte
+    if has_matches and any(w in msg for w in ("quoi", "quel", "quelle", "lesquels", "propose", "avoir")):
+        return True
+    return False
+
+
+
+def strip_markdown_links(text: str) -> str:
+    """Retire les liens markdown et URLs brutes (les cartes portent les liens)."""
+    if not text:
+        return text
+    # [label](url)
+    text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)
+    # bare product URLs
+    text = re.sub(
+        r"https?://[^\s\)]+/product/[^\s\)]+",
+        "",
+        text,
+    )
+    text = re.sub(r"https?://exprex\.vercel\.app[^\s\)]*", "", text)
+    # clean leftover spaces
+    text = re.sub(r"[ \t]{2,}", " ", text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text.strip()
+
+
+def structured_focus_reply(focused: dict, alternatives: Optional[List[dict]] = None) -> str:
+    """Réponse déterministe quand le produit consulté est connu — pas d'hallucination LLM."""
+    stock = "en stock" if focused.get("in_stock", True) else "en rupture"
+    name = focused.get("name") or "Cet article"
+    price = focused.get("price")
+    shop = (focused.get("shop_name") or "").strip()
+    desc = (focused.get("description") or "").strip()
+    lines = [
+        f"**{name}** est bien dans le catalogue à **{price} FCFA** ({stock}).",
+    ]
+    if shop:
+        lines.append(f"Boutique : {shop}.")
+    if desc:
+        lines.append(desc[:160])
+    alts = alternatives or []
+    # same name or category only
+    fid = focused.get("id") or focused.get("slug")
+    clean_alts = []
+    fname = _norm(focused.get("name") or "")
+    fcat = _norm(focused.get("category") or "")
+    for a in alts:
+        if (a.get("id") or a.get("slug")) == fid:
+            continue
+        an = _norm(a.get("name") or "")
+        ac = _norm(a.get("category") or "")
+        if fname and (fname in an or an in fname):
+            clean_alts.append(a)
+        elif fcat and ac and fcat == ac:
+            clean_alts.append(a)
+        if len(clean_alts) >= 3:
+            break
+    if clean_alts:
+        lines.append("Options proches :")
+        for a in clean_alts:
+            lines.append(f"• {a.get('name')} — {a.get('price')} FCFA")
+    return "\n".join(lines)
+
 
 
 def mock_reply(
