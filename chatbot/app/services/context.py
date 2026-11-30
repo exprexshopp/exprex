@@ -128,11 +128,64 @@ def extract_price_from_text(text: str) -> Optional[float]:
 
 
 def filter_products(products: List[dict], query: str, limit: int = 8) -> List[dict]:
+    """Retourne uniquement des produits réellement pertinents. Liste vide si aucun match."""
     q = _norm(query or "")
-    if not products:
+    if not products or not q:
         return []
-    if not q:
-        return products[:limit]
+
+    tokens = [t for t in re.split(r"\W+", q) if len(t) > 1]
+    stop = {
+        "les", "des", "une", "pour", "avec", "dans", "sur", "cherche", "cherchee",
+        "montre", "montrer", "veux", "voudrais", "quel", "quelle", "prix", "produit",
+        "produits", "bonjour", "salut", "hello", "besoin", "interesse", "interessee",
+        "conseillez", "conseiller", "propos", "sujet", "fcfa", "cfa", "article",
+        "articles", "disponible", "dispo", "peut", "moi", "plus", "donne", "lien",
+        "fiche", "voir", "avoir", "sont", "dans", "catalogue",
+    }
+    tokens = [t for t in tokens if t not in stop]
+    price_hint = extract_price_from_text(query)
+
+    if not tokens and price_hint is None:
+        return []
+
+    scored: List[Tuple[float, dict]] = []
+    for p in products:
+        name = _norm(p.get("name") or "")
+        cat = _norm(p.get("category") or "")
+        desc = _norm(str(p.get("description") or ""))
+        slug = _norm(p.get("slug") or "")
+        shop = _norm(p.get("shop_name") or "")
+        blob = f"{name} {cat} {desc} {slug} {shop}"
+        score = 0.0
+        for tok in tokens:
+            if tok == name:
+                score += 10
+            elif name.startswith(tok) or tok in name.split():
+                score += 6
+            elif tok in name:
+                # évite "pc" dans un mot long hors sujet
+                score += 3 if len(tok) >= 3 else 0
+            elif tok in cat:
+                score += 4
+            elif len(tok) >= 3 and tok in blob:
+                score += 1
+        if price_hint is not None:
+            try:
+                pr = float(p.get("price") or 0)
+                diff = abs(pr - price_hint)
+                if diff < 1:
+                    score += 6
+                elif price_hint and diff <= price_hint * 0.15:
+                    score += 2
+            except (TypeError, ValueError):
+                pass
+        if score > 0:
+            scored.append((score, p))
+
+    scored.sort(key=lambda x: -x[0])
+    return [p for _, p in scored[:limit]]
+
+
 
     tokens = [t for t in re.split(r"\W+", q) if len(t) > 1]
     stop = {
@@ -177,6 +230,17 @@ def filter_products(products: List[dict], query: str, limit: int = 8) -> List[di
     if scored:
         return [p for _, p in scored[:limit]]
     return products[:limit]
+
+
+
+def format_price_fr(price) -> str:
+    try:
+        n = float(price)
+        if n == int(n):
+            return f"{int(n)}"
+        return f"{n:.0f}"
+    except (TypeError, ValueError):
+        return str(price or "")
 
 
 def list_categories(products: List[dict]) -> List[str]:
@@ -372,22 +436,23 @@ def products_mentioned_in_text(text: str, catalog: List[dict], limit: int = 6) -
 
 
 def structured_matches_reply(matches: List[dict], *, query: str = "") -> str:
-    """Réponse courte + listes sans URL quand on a des matches catalogue."""
+    """Liste catalogue courte, sans tiret cadratin ni mention de stock."""
     if not matches:
         return (
-            "Je ne trouve pas d'article correspondant dans le catalogue actuel. "
-            "Essayez un autre mot-clé (ex. robe, talon, parfum) ou parcourez les catégories."
+            "Je ne trouve pas d'article correspondant dans le catalogue. "
+            "Essayez un autre mot-clé (ex. robe, talon, parfum) ou une catégorie."
         )
-    lines = ["Voici ce que je trouve dans le catalogue :"]
+    lines = ["Voici ce que je trouve :"]
     for p in matches[:5]:
-        stock = "en stock" if p.get("in_stock", True) else "rupture"
         shop = (p.get("shop_name") or "").strip()
-        line = f"• {p.get('name')} — {p.get('price')} FCFA ({stock})"
+        price = format_price_fr(p.get("price"))
+        line = f"• {p.get('name')} : {price} FCFA"
         if shop:
-            line += f" — {shop}"
+            line += f" ({shop})"
         lines.append(line)
-    lines.append("Les fiches sont disponibles sous forme de cartes ci-dessous.")
     return "\n".join(lines)
+
+
 
 
 
@@ -452,26 +517,21 @@ def strip_markdown_links(text: str) -> str:
 
 
 def structured_focus_reply(focused: dict, alternatives: Optional[List[dict]] = None) -> str:
-    """Réponse déterministe quand le produit consulté est connu — pas d'hallucination LLM."""
-    stock = "en stock" if focused.get("in_stock", True) else "en rupture"
+    """Réponse déterministe produit consulté — sans stock ni tiret cadratin."""
     name = focused.get("name") or "Cet article"
-    price = focused.get("price")
+    price = format_price_fr(focused.get("price"))
     shop = (focused.get("shop_name") or "").strip()
     desc = (focused.get("description") or "").strip()
-    lines = [
-        f"**{name}** est bien dans le catalogue à **{price} FCFA** ({stock}).",
-    ]
+    lines = [f"{name} : {price} FCFA."]
     if shop:
         lines.append(f"Boutique : {shop}.")
     if desc:
         lines.append(desc[:160])
-    alts = alternatives or []
-    # same name or category only
     fid = focused.get("id") or focused.get("slug")
-    clean_alts = []
     fname = _norm(focused.get("name") or "")
     fcat = _norm(focused.get("category") or "")
-    for a in alts:
+    clean_alts = []
+    for a in alternatives or []:
         if (a.get("id") or a.get("slug")) == fid:
             continue
         an = _norm(a.get("name") or "")
@@ -485,8 +545,12 @@ def structured_focus_reply(focused: dict, alternatives: Optional[List[dict]] = N
     if clean_alts:
         lines.append("Options proches :")
         for a in clean_alts:
-            lines.append(f"• {a.get('name')} — {a.get('price')} FCFA")
+            lines.append(
+                f"• {a.get('name')} : {format_price_fr(a.get('price'))} FCFA"
+            )
     return "\n".join(lines)
+
+
 
 
 
@@ -505,9 +569,8 @@ def mock_reply(
 
     if focused_product:
         p = focused_product
-        stock = "en stock" if p.get("in_stock", True) else "en rupture"
         parts = [
-            f"**{p.get('name')}** — {p.get('price')} FCFA ({stock}).",
+            f"{p.get('name')} : {format_price_fr(p.get('price'))} FCFA.",
         ]
         if p.get("shop_name"):
             parts.append(f"Boutique : {p.get('shop_name')}.")
@@ -525,7 +588,7 @@ def mock_reply(
             parts.append("Autres options proches :")
             for a in alts:
                 parts.append(
-                    f"• {a.get('name')} — {a.get('price')} FCFA"
+                    f"• {a.get('name')} : {format_price_fr(a.get('price'))} FCFA"
                     + (f" ({a.get('shop_name')})" if a.get("shop_name") else "")
                 )
         return "\n".join(parts)
@@ -541,10 +604,9 @@ def mock_reply(
     if matched:
         lines = ["Voici ce que je trouve :"]
         for p in matched:
-            stock = "en stock" if p.get("in_stock", True) else "rupture"
-            line = f"• {p.get('name')} — {p.get('price')} FCFA ({stock})"
+            line = f"• {p.get('name')} : {format_price_fr(p.get('price'))} FCFA"
             if p.get("shop_name"):
-                line += f" — {p.get('shop_name')}"
+                line += f" ({p.get('shop_name')})"
             lines.append(line)
         return "\n".join(lines)
 
