@@ -1,5 +1,6 @@
 /**
  * Widget flottant — chat général sur toute la plateforme.
+ * Affiche les mini-cartes produit (rich_json) comme ChatAssistModal.
  */
 import React, { useEffect, useRef, useState } from 'react';
 import { MessageCircle, X, Send, Loader2, Bot } from 'lucide-react';
@@ -10,12 +11,17 @@ import {
 } from '../services/chatbot';
 import { useApp } from '../contexts/AppContext';
 import { logger } from '../lib/logger';
+import { ProductCardsFromRich, MAX_PRODUCT_CARDS } from './ProductCardsFromRich';
 
 type Props = {
   userId?: string | null;
   shopId?: string | null;
   shopSlug?: string | null;
   productSlug?: string | null;
+  productName?: string | null;
+  productPrice?: number | null;
+  productId?: string | null;
+  productImage?: string | null;
 };
 
 export function ExprexChatWidget({
@@ -23,6 +29,10 @@ export function ExprexChatWidget({
   shopId,
   shopSlug,
   productSlug,
+  productName,
+  productPrice,
+  productId,
+  productImage,
 }: Props) {
   const app = useApp();
   const resolvedUserId = userId ?? app.currentUser?.id ?? null;
@@ -61,6 +71,10 @@ export function ExprexChatWidget({
         shop_id: shopId,
         shop_slug: shopSlug,
         product_slug: productSlug,
+        product_name: productName,
+        product_price: productPrice,
+        product_id: productId,
+        product_image: productImage,
       });
       setMessages((prev) => [...prev, res.user_message, res.assistant_message]);
     } catch (e: any) {
@@ -108,13 +122,16 @@ export function ExprexChatWidget({
                 className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}
               >
                 <div
-                  className={`max-w-[85%] px-3 py-2 rounded-2xl text-sm ${
+                  className={`max-w-[90%] px-3 py-2 rounded-2xl text-sm ${
                     m.role === 'user'
                       ? 'bg-indigo-600 text-white rounded-br-md'
-                      : 'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-bl-md'
+                      : 'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-bl-md space-y-1'
                   }`}
                 >
-                  {m.content}
+                  <p className="whitespace-pre-wrap break-words">{m.content}</p>
+                  {m.role === 'assistant' && (
+                    <ProductCardsFromRich richJson={m.rich_json} max={MAX_PRODUCT_CARDS} />
+                  )}
                 </div>
               </div>
             ))}

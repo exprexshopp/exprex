@@ -292,21 +292,16 @@ async def send_message(payload: ChatSendIn, db: Session = Depends(get_db)):
             "Le catalogue est momentanément indisponible. "
             "Réessayez dans un instant ou parcourez les produits sur Exprex."
         )
-    elif product_intent or focused_product:
-        # focused_product seulement si message lié (voir ci-dessus)
+    elif product_intent or focused_product or matched:
+        # Toujours attacher des cartes si on a un focus ou des matches catalogue
+        max_cards = getattr(settings, "MAX_PRODUCT_CARDS", 5)
         card_products = []
-        if focused_product and any(
-            w in msg_l
-            for w in (
-                "intéresse", "interesse", "conseille", "que me",
-                "ce produit", "prix", "dispo", "disponible",
-            )
-        ):
+        if focused_product:
             reply_text = structured_focus_reply(focused_product, alternatives=recs)
-            card_products = [focused_product] + recs
+            card_products = [focused_product] + list(recs or [])
         elif matched:
             reply_text = structured_matches_reply(matched, query=text)
-            card_products = matched[:5]
+            card_products = list(matched)
         else:
             reply_text = (
                 "Aucun article ne correspond précisément à cette demande dans le catalogue. "
@@ -316,12 +311,14 @@ async def send_message(payload: ChatSendIn, db: Session = Depends(get_db)):
         if card_products:
             rich = build_rich_payload(
                 focused=card_products[0],
-                recommendations=card_products[1:5],
+                recommendations=card_products[1:max_cards],
+                max_cards=max_cards,
             )
         elif matched:
             rich = build_rich_payload(
                 focused=matched[0],
-                recommendations=matched[1:5],
+                recommendations=matched[1:max_cards],
+                max_cards=max_cards,
             )
     else:
         system = build_system_prompt(
@@ -354,20 +351,48 @@ async def send_message(payload: ChatSendIn, db: Session = Depends(get_db)):
             focused_product=None,
         )
         reply_text = sanitize_assistant_text(reply_text or "")
-        cited = products_mentioned_in_text(reply_text, all_products, limit=5)
-        if cited:
+        max_cards = getattr(settings, "MAX_PRODUCT_CARDS", 5)
+        cited = products_mentioned_in_text(reply_text, all_products, limit=max_cards)
+        # Préférer les matches de la requête, puis les produits cités dans le texte
+        pool = []
+        seen = set()
+        for p in list(matched or []) + list(cited or []):
+            key = p.get("id") or p.get("slug")
+            if not key or key in seen:
+                continue
+            seen.add(key)
+            pool.append(p)
+            if len(pool) >= max_cards:
+                break
+        if pool:
             rich = build_rich_payload(
-                focused=cited[0],
-                recommendations=cited[1:5],
+                focused=pool[0],
+                recommendations=pool[1:max_cards],
+                max_cards=max_cards,
             )
 
     # Filet de sécurité final (anti "—", anti stock, anti liens)
     reply_text = sanitize_assistant_text(reply_text or "")
-    # Si des produits sont listés dans le texte mais rich vide, re-détecter
-    if not rich and all_products and reply_text:
-        cited = products_mentioned_in_text(reply_text, all_products, limit=5)
-        if cited:
-            rich = build_rich_payload(focused=cited[0], recommendations=cited[1:5])
+    max_cards = getattr(settings, "MAX_PRODUCT_CARDS", 5)
+    # Si des produits sont listés dans le texte ou matchés mais rich vide, re-détecter
+    if not rich and all_products:
+        cited = products_mentioned_in_text(reply_text or "", all_products, limit=max_cards)
+        pool = []
+        seen = set()
+        for p in list(matched or []) + list(cited or []):
+            key = p.get("id") or p.get("slug")
+            if not key or key in seen:
+                continue
+            seen.add(key)
+            pool.append(p)
+            if len(pool) >= max_cards:
+                break
+        if pool:
+            rich = build_rich_payload(
+                focused=pool[0],
+                recommendations=pool[1:max_cards],
+                max_cards=max_cards,
+            )
 
     bot_msg = ChatMessage(
         id=new_id("msg_"),

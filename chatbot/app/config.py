@@ -36,6 +36,8 @@ class Settings(BaseSettings):
     MAX_HISTORY_MESSAGES: int = 20
     CATALOG_CACHE_TTL: int = 60
     CATALOG_PROMPT_LIMIT: int = 40
+    # Nombre max de mini-cartes produit dans rich_json
+    MAX_PRODUCT_CARDS: int = 5
     LLM_MAX_TOKENS: int = 500
     LLM_TEMPERATURE: float = 0.4
 

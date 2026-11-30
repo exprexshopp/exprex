@@ -297,7 +297,14 @@ def build_rich_payload(
     *,
     focused: Optional[dict] = None,
     recommendations: Optional[List[dict]] = None,
+    max_cards: Optional[int] = None,
 ) -> str:
+    """Serialize product mini-cards for the frontend (capped by MAX_PRODUCT_CARDS)."""
+    limit = max_cards if max_cards is not None else getattr(settings, "MAX_PRODUCT_CARDS", 5)
+    try:
+        limit = max(1, min(int(limit), 8))
+    except (TypeError, ValueError):
+        limit = 5
     cards = []
     if focused:
         cards.append(product_card_dict(focused))
@@ -306,8 +313,9 @@ def build_rich_payload(
         if focused and pid == (focused.get("id") or focused.get("slug")):
             continue
         cards.append(product_card_dict(p))
-        if len(cards) >= 6:
+        if len(cards) >= limit:
             break
+    cards = cards[:limit]
     return json.dumps({"type": "product_cards", "products": cards}, ensure_ascii=False)
 
 
