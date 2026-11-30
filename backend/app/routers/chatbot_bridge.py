@@ -1,6 +1,7 @@
 """
-Pont Exprex backend ↔ service chatbot web (Exprex AI Shopping).
-Endpoints dédiés sous /api/chatbot/* uniquement.
+Pont Exprex backend ↔ service chatbot (AI Shopping + messagerie native).
+Endpoints sous /api/chatbot/* — y compris /api/chatbot/messaging/*
+Le JWT Authorization est transmis au service chatbot pour la messagerie.
 """
 
 from __future__ import annotations
@@ -9,7 +10,7 @@ import os
 from typing import Any, Optional
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -27,11 +28,17 @@ async def _chatbot_request(
     *,
     json: Optional[dict] = None,
     params: Optional[dict] = None,
+    authorization: Optional[str] = None,
 ) -> Any:
     url = f"{CHATBOT_URL}{path}"
+    headers: dict[str, str] = {}
+    if authorization:
+        headers["Authorization"] = authorization
     try:
         async with httpx.AsyncClient(timeout=CHATBOT_TIMEOUT) as client:
-            r = await client.request(method, url, json=json, params=params)
+            r = await client.request(
+                method, url, json=json, params=params, headers=headers or None
+            )
     except httpx.RequestError as e:
         raise HTTPException(
             status_code=503,
@@ -52,7 +59,7 @@ def _products_payload(db: Session, shop_id: Optional[str] = None) -> list[dict]:
     q = db.query(Product)
     if shop_id:
         q = q.filter(Product.shop_id == shop_id)
-    rows = q.limit(200).all()
+    rows = q.limit(500).all()
     out = []
     for p in rows:
         out.append(
@@ -71,6 +78,11 @@ def _products_payload(db: Session, shop_id: Optional[str] = None) -> list[dict]:
             }
         )
     return out
+
+
+# ---------------------------------------------------------------------------
+# Assistant IA (inchangé)
+# ---------------------------------------------------------------------------
 
 
 @router.get("/health")
@@ -109,4 +121,118 @@ async def sync_shop(shop_id: str, db: Session = Depends(get_db)):
         "POST",
         "/api/catalog/sync",
         json={"scope": f"shop:{shop_id}", "products": products},
+    )
+
+
+# ---------------------------------------------------------------------------
+# Messagerie native (proxy → chatbot /api/messaging/*)
+# Front appelle: /api/chatbot/messaging/...
+# ---------------------------------------------------------------------------
+
+
+@router.post("/messaging/conversations")
+async def proxy_create_conversation(
+    data: dict,
+    authorization: Optional[str] = Header(None),
+):
+    return await _chatbot_request(
+        "POST",
+        "/api/messaging/conversations",
+        json=data,
+        authorization=authorization,
+    )
+
+
+@router.get("/messaging/conversations")
+async def proxy_list_conversations(
+    request: Request,
+    authorization: Optional[str] = Header(None),
+):
+    params = dict(request.query_params)
+    return await _chatbot_request(
+        "GET",
+        "/api/messaging/conversations",
+        params=params,
+        authorization=authorization,
+    )
+
+
+@router.get("/messaging/conversations/{conversation_id}")
+async def proxy_get_conversation(
+    conversation_id: str,
+    authorization: Optional[str] = Header(None),
+):
+    return await _chatbot_request(
+        "GET",
+        f"/api/messaging/conversations/{conversation_id}",
+        authorization=authorization,
+    )
+
+
+@router.patch("/messaging/conversations/{conversation_id}")
+async def proxy_update_conversation(
+    conversation_id: str,
+    data: dict,
+    authorization: Optional[str] = Header(None),
+):
+    return await _chatbot_request(
+        "PATCH",
+        f"/api/messaging/conversations/{conversation_id}",
+        json=data,
+        authorization=authorization,
+    )
+
+
+@router.get("/messaging/conversations/{conversation_id}/messages")
+async def proxy_list_messages(
+    conversation_id: str,
+    request: Request,
+    authorization: Optional[str] = Header(None),
+):
+    params = dict(request.query_params)
+    return await _chatbot_request(
+        "GET",
+        f"/api/messaging/conversations/{conversation_id}/messages",
+        params=params,
+        authorization=authorization,
+    )
+
+
+@router.post("/messaging/conversations/{conversation_id}/messages")
+async def proxy_send_message(
+    conversation_id: str,
+    data: dict,
+    authorization: Optional[str] = Header(None),
+):
+    return await _chatbot_request(
+        "POST",
+        f"/api/messaging/conversations/{conversation_id}/messages",
+        json=data,
+        authorization=authorization,
+    )
+
+
+@router.get("/messaging/shops/{shop_id}/chat-config")
+async def proxy_get_config(
+    shop_id: str,
+    authorization: Optional[str] = Header(None),
+):
+    return await _chatbot_request(
+        "GET",
+        f"/api/messaging/shops/{shop_id}/chat-config",
+        authorization=authorization,
+    )
+
+
+@router.put("/messaging/shops/{shop_id}/chat-config")
+async def proxy_put_config(
+    shop_id: str,
+    data: dict,
+    authorization: Optional[str] = Header(None),
+):
+    return await _chatbot_request(
+        "PUT",
+        f"/api/messaging/shops/{shop_id}/chat-config",
+        json=data,
+        authorization=authorization,
     )
