@@ -58,7 +58,7 @@ function roleBadgeClass(role?: string) {
 }
 
 export function AccountHub() {
-  const { currentUser, handleNavigateHome, handleOpenAuthModal } = useApp();
+  const { currentUser, handleNavigateHome, handleOpenAuthModal, handleNavigateSellerShop, handleNavigateCustomerArea } = useApp();
   const [tab, setTab] = useState<Tab>('overview');
   const [unreadTotal, setUnreadTotal] = useState(0);
   const [recentConversations, setRecentConversations] = useState<Conversation[]>([]);
@@ -66,14 +66,29 @@ export function AccountHub() {
   const loadMessagingPreview = useCallback(async () => {
     if (!currentUser) return;
     try {
-      const role = currentUser.role === 'SELLER' ? 'seller' : 'buyer';
-      const res = await messagingApi.listConversations({ role, filter: 'all' });
-      const list = res.conversations || [];
-      setRecentConversations(list.slice(0, 5));
-      const unread = list.reduce((acc, c) => {
-        return acc + (role === 'seller' ? c.unread_seller || 0 : c.unread_buyer || 0);
-      }, 0);
-      setUnreadTotal(unread);
+      const isSeller = currentUser.role === 'SELLER' || currentUser.role === 'ADMIN';
+      if (isSeller) {
+        const [sellerRes, buyerRes] = await Promise.all([
+          messagingApi.listConversations({ role: 'seller', filter: 'all' }),
+          messagingApi.listConversations({ role: 'buyer', filter: 'all' }),
+        ]);
+        const sList = (sellerRes.conversations || []).map((c) => ({ ...c, _perspective: 'seller' as const }));
+        const bList = (buyerRes.conversations || []).map((c) => ({ ...c, _perspective: 'buyer' as const }));
+        const merged = [...sList, ...bList].sort((a, b) => {
+          const ta = a.last_message_at || a.updated_at || '';
+          const tb = b.last_message_at || b.updated_at || '';
+          return tb.localeCompare(ta);
+        });
+        setRecentConversations(merged.slice(0, 5) as Conversation[]);
+        const us = sList.reduce((acc, c) => acc + (c.unread_seller || 0), 0);
+        const ub = bList.reduce((acc, c) => acc + (c.unread_buyer || 0), 0);
+        setUnreadTotal(us + ub);
+      } else {
+        const res = await messagingApi.listConversations({ role: 'buyer', filter: 'all' });
+        const list = res.conversations || [];
+        setRecentConversations(list.slice(0, 5));
+        setUnreadTotal(list.reduce((acc, c) => acc + (c.unread_buyer || 0), 0));
+      }
     } catch (e) {
       logger.error('account messaging preview', e);
     }
@@ -222,10 +237,7 @@ export function AccountHub() {
                   icon={Store}
                   label="Ma boutique"
                   description="Gérer produits, horaires, vitrine"
-                  onClick={() => {
-                    /* reste sur dashboard — SellerDashboard est en dessous ou via navigation existante */
-                    document.getElementById('role-section')?.scrollIntoView({ behavior: 'smooth' });
-                  }}
+                  onClick={() => handleNavigateSellerShop()}
                 />
               )}
               {currentUser.role === 'CUSTOMER' && (
@@ -233,9 +245,7 @@ export function AccountHub() {
                   icon={Heart}
                   label="Mes favoris"
                   description="Produits enregistrés"
-                  onClick={() => {
-                    document.getElementById('role-section')?.scrollIntoView({ behavior: 'smooth' });
-                  }}
+                  onClick={() => handleNavigateCustomerArea()}
                 />
               )}
               <QuickLink
@@ -262,11 +272,13 @@ export function AccountHub() {
               </div>
               <ul className="divide-y divide-slate-100 dark:divide-slate-700">
                 {recentConversations.map((c) => {
-                  const isSeller = currentUser.role === 'SELLER';
-                  const unread = isSeller ? c.unread_seller : c.unread_buyer;
-                  const title = isSeller
-                    ? `Acheteur · ${c.product_name || c.shop_name || 'Conversation'}`
-                    : c.shop_name || c.shop_slug || 'Boutique';
+                  const perspective = (c as any)._perspective
+                    || (currentUser.role === 'SELLER' || currentUser.role === 'ADMIN' ? 'seller' : 'buyer');
+                  const asSeller = perspective === 'seller';
+                  const unread = asSeller ? c.unread_seller : c.unread_buyer;
+                  const title = asSeller
+                    ? `Vendeur · ${c.product_name || c.shop_name || 'Client'}`
+                    : `Acheteur · ${c.shop_name || c.shop_slug || 'Boutique'}`;
                   return (
                     <li key={c.id}>
                       <button
@@ -324,7 +336,7 @@ export function AccountHub() {
 
       {tab === 'messages' && (
         <MessagingInbox
-          role={currentUser.role === 'SELLER' ? 'seller' : 'buyer'}
+          accountRole={currentUser.role}
           onOpenConversation={(conv) => {
             openNativeChat({
               shop_id: conv.shop_id,
@@ -336,6 +348,7 @@ export function AccountHub() {
               name: conv.product_name,
             });
           }}
+          onUnreadChange={({ seller, buyer }) => setUnreadTotal(seller + buyer)}
         />
       )}
 
