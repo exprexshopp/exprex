@@ -61,13 +61,15 @@ function AppContent() {
 
         {viewMode === 'product_detail' && <ProductDetail />}
 
-        {viewMode === 'dashboard' && currentUser && (
-          <>
-            <AccountHub />
-            currentUser.role === 'SELLER'
-            ? <SellerDashboard />
-            : <CustomerDashboard />
-          </>
+        {/* Hub compte : profil + messagerie + notifications (tous rôles) */}
+        {viewMode === 'dashboard' && currentUser && <AccountHub />}
+
+        {/* Boutique vendeur seule — ne pas empiler avec AccountHub */}
+        {viewMode === 'seller_shop' && currentUser?.role === 'SELLER' && <SellerDashboard />}
+
+        {/* Espace acheteur (favoris etc.) — séparé du hub compte */}
+        {viewMode === 'customer_area' && currentUser && currentUser.role === 'CUSTOMER' && (
+          <CustomerDashboard />
         )}
 
         {viewMode === 'analytics' && <SellerAnalytics />}

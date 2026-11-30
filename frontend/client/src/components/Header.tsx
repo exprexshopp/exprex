@@ -59,7 +59,7 @@ export function Header() {
           </button>
           <button
             onClick={handleNavigateDashboard}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${viewMode === 'dashboard' || viewMode === 'analytics' ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300' : 'text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800'}`}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${viewMode === 'dashboard' || viewMode === 'seller_shop' || viewMode === 'customer_area' || viewMode === 'analytics' ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300' : 'text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800'}`}
           >
             <LayoutDashboard className="w-4 h-4" /> Espace
           </button>
