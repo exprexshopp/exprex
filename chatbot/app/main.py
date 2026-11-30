@@ -12,11 +12,18 @@ except Exception as e:
     _db_error = str(e)
     print(f"[chatbot] init_db warning: {e}")
 
+try:
+    from app.migrate_product_columns import migrate_product_columns
+
+    migrate_product_columns()
+except Exception as e:
+    print(f"[chatbot] migrate_product_columns warning: {e}")
+
 app = FastAPI(
     title=settings.APP_NAME,
     debug=settings.DEBUG,
-    version="1.3.0",
-    description="Exprex AI Shopping + Messagerie native acheteur-vendeur",
+    version="1.4.0",
+    description="Exprex AI Shopping + Messagerie native (contexte produit)",
 )
 
 app.add_middleware(
@@ -35,11 +42,9 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Local uvicorn : /api/...
 app.include_router(chat.router, prefix="/api")
 app.include_router(catalog.router, prefix="/api")
 app.include_router(messaging.router, prefix="/api")
-# Vercel (fonction sous /api) : path ASGI sans /api
 app.include_router(chat.router)
 app.include_router(catalog.router)
 app.include_router(messaging.router)
@@ -60,13 +65,13 @@ def _health_payload():
         "app": settings.APP_NAME,
         "module": "chatbot+messaging",
         "channel": "web",
-        "version": "1.3.0",
+        "version": "1.4.0",
         "llm_mock": settings.LLM_MOCK,
         "catalog_cache_ttl": settings.CATALOG_CACHE_TTL,
         "database": _db_label(DATABASE_URL),
         "db_engine": "postgres" if "postgresql" in DATABASE_URL else "sqlite",
         "db_init_error": _db_error,
-        "messaging": "polling+db",
+        "messaging": "polling+db+product_context",
     }
 
 
@@ -80,7 +85,6 @@ def root():
     }
 
 
-# Local: /api/health  |  Vercel ASGI: /health  (URL publique /api/health)
 @app.get("/api/health")
 @app.get("/health")
 def health():

@@ -1,12 +1,9 @@
-"""Schemas pour la messagerie native acheteur ↔ vendeur."""
-from __future__ import annotations
-from datetime import datetime
-from typing import List, Optional
 from pydantic import BaseModel, Field
+from typing import Optional, List
+from datetime import datetime
 
 
 class ConversationCreate(BaseModel):
-    """Créer ou récupérer une conversation (buyer-seller pair)."""
     shop_id: str
     seller_id: str
     shop_slug: Optional[str] = None
@@ -14,6 +11,18 @@ class ConversationCreate(BaseModel):
     product_id: Optional[str] = None
     product_slug: Optional[str] = None
     product_name: Optional[str] = None
+    product_price: Optional[float] = None
+    product_image: Optional[str] = None
+
+
+class ConversationUpdate(BaseModel):
+    status: Optional[str] = None
+    mode: Optional[str] = None
+    product_id: Optional[str] = None
+    product_slug: Optional[str] = None
+    product_name: Optional[str] = None
+    product_price: Optional[float] = None
+    product_image: Optional[str] = None
 
 
 class ConversationOut(BaseModel):
@@ -26,6 +35,8 @@ class ConversationOut(BaseModel):
     product_id: Optional[str] = None
     product_slug: Optional[str] = None
     product_name: Optional[str] = None
+    product_price: Optional[float] = None
+    product_image: Optional[str] = None
     status: str
     mode: str
     unread_buyer: int = 0
@@ -40,8 +51,18 @@ class ConversationOut(BaseModel):
         from_attributes = True
 
 
+class ConversationListOut(BaseModel):
+    conversations: List[ConversationOut]
+    total: int
+
+
 class MessageCreate(BaseModel):
     content: str = Field(..., min_length=1, max_length=4000)
+    product_id: Optional[str] = None
+    product_slug: Optional[str] = None
+    product_name: Optional[str] = None
+    product_price: Optional[float] = None
+    product_image: Optional[str] = None
 
 
 class MessageOut(BaseModel):
@@ -51,6 +72,11 @@ class MessageOut(BaseModel):
     sender_id: Optional[str] = None
     content: str
     rich_json: Optional[str] = None
+    product_id: Optional[str] = None
+    product_slug: Optional[str] = None
+    product_name: Optional[str] = None
+    product_price: Optional[float] = None
+    product_image: Optional[str] = None
     is_ai: bool = False
     is_read_by_buyer: bool = False
     is_read_by_seller: bool = False
@@ -61,13 +87,8 @@ class MessageOut(BaseModel):
         from_attributes = True
 
 
-class ConversationUpdate(BaseModel):
-    status: Optional[str] = None  # active | archived
-    mode: Optional[str] = None    # auto | human
-
-
 class SellerChatConfigIn(BaseModel):
-    enabled: bool = False
+    enabled: bool = True
     welcome_message: Optional[str] = None
     custom_instructions: Optional[str] = None
     context_json: Optional[str] = None
@@ -84,8 +105,3 @@ class SellerChatConfigOut(BaseModel):
 
     class Config:
         from_attributes = True
-
-
-class ConversationListOut(BaseModel):
-    conversations: List[ConversationOut]
-    total: int

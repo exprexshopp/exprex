@@ -28,6 +28,72 @@ from app.schemas.messaging import (
 from app.utils.ids import new_id
 from app.services.llm import generate_reply  # réutilise le LLM existant si possible
 
+import json
+
+def _product_key(product_id=None, product_slug=None, product_name=None):
+    return (product_id or product_slug or product_name or "").strip().lower()
+
+
+def _apply_product_to_conv(conv, *, product_id=None, product_slug=None, product_name=None, product_price=None, product_image=None):
+    """Met à jour le contexte produit courant. Retourne True si le produit a changé."""
+    new_key = _product_key(product_id, product_slug, product_name)
+    if not new_key:
+        return False
+    old_key = _product_key(conv.product_id, conv.product_slug, conv.product_name)
+    changed = bool(old_key and new_key and old_key != new_key) or (not old_key and new_key)
+    if product_id:
+        conv.product_id = product_id
+    if product_slug:
+        conv.product_slug = product_slug
+    if product_name:
+        conv.product_name = product_name
+    if product_price is not None:
+        conv.product_price = product_price
+    if product_image:
+        conv.product_image = product_image
+    return changed and bool(old_key and old_key != new_key)
+
+
+def _system_product_message(db, conv, *, product_id=None, product_slug=None, product_name=None, product_price=None, product_image=None):
+    """Insère un séparateur système « À propos de … »."""
+    name = product_name or product_slug or "un produit"
+    price_txt = ""
+    if product_price is not None:
+        try:
+            price_txt = f" · {float(product_price):,.0f} FCFA".replace(",", " ")
+        except (TypeError, ValueError):
+            price_txt = ""
+    content = f"À propos de : {name}{price_txt}"
+    rich = {
+        "type": "product_context",
+        "product_id": product_id,
+        "product_slug": product_slug,
+        "product_name": product_name,
+        "product_price": product_price,
+        "product_image": product_image,
+    }
+    msg = MessagingMessage(
+        id=new_id("msg_"),
+        conversation_id=conv.id,
+        sender_role="system",
+        sender_id=None,
+        content=content,
+        rich_json=json.dumps(rich, ensure_ascii=False),
+        product_id=product_id,
+        product_slug=product_slug,
+        product_name=product_name,
+        product_price=product_price,
+        product_image=product_image,
+        is_ai=False,
+        is_read_by_buyer=True,
+        is_read_by_seller=True,
+    )
+    db.add(msg)
+    return msg
+
+
+
+
 router = APIRouter(prefix="/messaging", tags=["messaging"])
 
 
@@ -67,11 +133,26 @@ def get_or_create_conversation(
         .first()
     )
     if existing:
-        # Mettre à jour le contexte produit si fourni
-        if payload.product_id or payload.product_slug:
-            existing.product_id = payload.product_id or existing.product_id
-            existing.product_slug = payload.product_slug or existing.product_slug
-            existing.product_name = payload.product_name or existing.product_name
+        # Changement de produit → séparateur système + MAJ contexte
+        if payload.product_id or payload.product_slug or payload.product_name:
+            changed = _apply_product_to_conv(
+                existing,
+                product_id=payload.product_id,
+                product_slug=payload.product_slug,
+                product_name=payload.product_name,
+                product_price=getattr(payload, "product_price", None),
+                product_image=getattr(payload, "product_image", None),
+            )
+            if changed:
+                _system_product_message(
+                    db,
+                    existing,
+                    product_id=payload.product_id or existing.product_id,
+                    product_slug=payload.product_slug or existing.product_slug,
+                    product_name=payload.product_name or existing.product_name,
+                    product_price=getattr(payload, "product_price", None) or existing.product_price,
+                    product_image=getattr(payload, "product_image", None) or existing.product_image,
+                )
             db.commit()
             db.refresh(existing)
         return _conv_out(existing)
@@ -86,12 +167,27 @@ def get_or_create_conversation(
         product_id=payload.product_id,
         product_slug=payload.product_slug,
         product_name=payload.product_name,
+        product_price=getattr(payload, "product_price", None),
+        product_image=getattr(payload, "product_image", None),
         status="active",
         mode="auto",
     )
     db.add(conv)
     db.commit()
     db.refresh(conv)
+
+    # Séparateur produit initial
+    if payload.product_id or payload.product_slug or payload.product_name:
+        _system_product_message(
+            db,
+            conv,
+            product_id=payload.product_id,
+            product_slug=payload.product_slug,
+            product_name=payload.product_name,
+            product_price=getattr(payload, "product_price", None),
+            product_image=getattr(payload, "product_image", None),
+        )
+        db.commit()
 
     # Message d'accueil si config vendeur activée
     config = (
@@ -107,6 +203,11 @@ def get_or_create_conversation(
             sender_id=None,
             content=config.welcome_message,
             is_ai=True,
+            product_id=payload.product_id,
+            product_slug=payload.product_slug,
+            product_name=payload.product_name,
+            product_price=getattr(payload, "product_price", None),
+            product_image=getattr(payload, "product_image", None),
             is_read_by_buyer=False,
             is_read_by_seller=True,
         )
@@ -280,6 +381,35 @@ async def send_message(
     is_buyer = user.id == conv.buyer_id
     role = "buyer" if is_buyer else "seller"
 
+    # Contexte produit : payload ou contexte courant de la conversation
+    pid = getattr(payload, "product_id", None) or conv.product_id
+    pslug = getattr(payload, "product_slug", None) or conv.product_slug
+    pname = getattr(payload, "product_name", None) or conv.product_name
+    pprice = getattr(payload, "product_price", None)
+    if pprice is None:
+        pprice = conv.product_price
+    pimage = getattr(payload, "product_image", None) or conv.product_image
+
+    if getattr(payload, "product_id", None) or getattr(payload, "product_slug", None) or getattr(payload, "product_name", None):
+        changed = _apply_product_to_conv(
+            conv,
+            product_id=getattr(payload, "product_id", None),
+            product_slug=getattr(payload, "product_slug", None),
+            product_name=getattr(payload, "product_name", None),
+            product_price=getattr(payload, "product_price", None),
+            product_image=getattr(payload, "product_image", None),
+        )
+        if changed:
+            _system_product_message(
+                db,
+                conv,
+                product_id=pid,
+                product_slug=pslug,
+                product_name=pname,
+                product_price=pprice,
+                product_image=pimage,
+            )
+
     msg = MessagingMessage(
         id=new_id("msg_"),
         conversation_id=conv.id,
@@ -287,6 +417,11 @@ async def send_message(
         sender_id=user.id,
         content=payload.content.strip(),
         is_ai=False,
+        product_id=pid,
+        product_slug=pslug,
+        product_name=pname,
+        product_price=pprice,
+        product_image=pimage,
         is_read_by_buyer=is_buyer,
         is_read_by_seller=not is_buyer,
     )
@@ -353,6 +488,11 @@ async def send_message(
                         sender_id=None,
                         content=reply_text,
                         is_ai=True,
+                        product_id=conv.product_id,
+                        product_slug=conv.product_slug,
+                        product_name=conv.product_name,
+                        product_price=conv.product_price,
+                        product_image=conv.product_image,
                         is_read_by_buyer=False,
                         is_read_by_seller=True,
                     )

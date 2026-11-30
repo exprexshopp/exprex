@@ -236,6 +236,10 @@ export function MessagingInbox({
               perspective === 'seller'
                 ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300'
                 : 'bg-indigo-100 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300';
+            const productLine =
+              c.product_name
+                ? `${c.product_name}${c.product_price != null ? ` · ${c.product_price} FCFA` : ''}`
+                : null;
             const subtitle = c.last_message_preview || 'Aucun message';
             const isArchived = c.status === 'archived';
             const isAi = c.mode === 'auto' || c.last_message_by === 'ai';
@@ -276,11 +280,10 @@ export function MessagingInbox({
                     )}
                   </div>
                   <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">{title}</p>
-                  {perspective === 'seller' && c.shop_name && (
-                    <p className="text-[11px] text-slate-400 truncate">Boutique : {c.shop_name}</p>
-                  )}
-                  {perspective === 'buyer' && c.product_name && (
-                    <p className="text-[11px] text-slate-400 truncate">Produit : {c.product_name}</p>
+                  {productLine && (
+                    <p className="text-[11px] font-medium text-indigo-600 dark:text-indigo-400 truncate">
+                      📦 {productLine}
+                    </p>
                   )}
                   <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">{subtitle}</p>
                 </div>

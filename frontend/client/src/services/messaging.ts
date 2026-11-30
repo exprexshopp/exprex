@@ -27,6 +27,8 @@ export type Conversation = {
   product_id?: string | null;
   product_slug?: string | null;
   product_name?: string | null;
+  product_price?: number | null;
+  product_image?: string | null;
   status: string;
   mode: string;
   unread_buyer: number;
@@ -45,6 +47,11 @@ export type MessagingMessage = {
   sender_id?: string | null;
   content: string;
   rich_json?: string | null;
+  product_id?: string | null;
+  product_slug?: string | null;
+  product_name?: string | null;
+  product_price?: number | null;
+  product_image?: string | null;
   is_ai: boolean;
   is_read_by_buyer: boolean;
   is_read_by_seller: boolean;
@@ -73,6 +80,8 @@ export const messagingApi = {
     product_id?: string;
     product_slug?: string;
     product_name?: string;
+    product_price?: number;
+    product_image?: string;
   }): Promise<Conversation> => {
     const r = await api.post('/chatbot/messaging/conversations', payload);
     return r.data;
@@ -113,10 +122,18 @@ export const messagingApi = {
 
   sendMessage: async (
     conversationId: string,
-    content: string
+    content: string,
+    product?: {
+      product_id?: string;
+      product_slug?: string;
+      product_name?: string;
+      product_price?: number;
+      product_image?: string;
+    } | null
   ): Promise<MessagingMessage> => {
     const r = await api.post(`/chatbot/messaging/conversations/${conversationId}/messages`, {
       content,
+      ...(product || {}),
     });
     return r.data;
   },
