@@ -58,7 +58,7 @@ function roleBadgeClass(role?: string) {
 }
 
 export function AccountHub() {
-  const { currentUser, handleNavigateHome, handleOpenAuthModal } = useApp();
+  const { currentUser, handleNavigateHome, handleOpenAuthModal, handleNavigateSellerShop, handleNavigateCustomerArea } = useApp();
   const [tab, setTab] = useState<Tab>('overview');
   const [unreadTotal, setUnreadTotal] = useState(0);
   const [recentConversations, setRecentConversations] = useState<Conversation[]>([]);
@@ -222,10 +222,7 @@ export function AccountHub() {
                   icon={Store}
                   label="Ma boutique"
                   description="Gérer produits, horaires, vitrine"
-                  onClick={() => {
-                    /* reste sur dashboard — SellerDashboard est en dessous ou via navigation existante */
-                    document.getElementById('role-section')?.scrollIntoView({ behavior: 'smooth' });
-                  }}
+                  onClick={() => handleNavigateSellerShop()}
                 />
               )}
               {currentUser.role === 'CUSTOMER' && (
@@ -233,9 +230,7 @@ export function AccountHub() {
                   icon={Heart}
                   label="Mes favoris"
                   description="Produits enregistrés"
-                  onClick={() => {
-                    document.getElementById('role-section')?.scrollIntoView({ behavior: 'smooth' });
-                  }}
+                  onClick={() => handleNavigateCustomerArea()}
                 />
               )}
               <QuickLink

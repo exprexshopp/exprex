@@ -5,7 +5,7 @@ import { useLocation } from 'wouter';
 import { logger } from "../lib/logger";
 
 
-export type ViewMode = 'catalog' | 'shop_vitrine' | 'product_detail' | 'dashboard' | 'analytics' | 'moderation';
+export type ViewMode = 'catalog' | 'shop_vitrine' | 'product_detail' | 'dashboard' | 'seller_shop' | 'customer_area' | 'analytics' | 'moderation';
 
 interface AppContextValue {
   navigateTo: (path: string) => void;
@@ -41,6 +41,8 @@ interface AppContextValue {
   handleSelectShopVitrine: (slug: string) => void;
   handleSelectProductDetail: (slug: string) => void;
   handleNavigateDashboard: () => void;
+  handleNavigateSellerShop: () => void;
+  handleNavigateCustomerArea: () => void;
   handleNavigateModeration: () => void;
   handleNavigateAnalytics: () => void;
   handleOpenAuthModal: (reason?: string, role?: UserRole) => void;
@@ -120,6 +122,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     if (path === '/dashboard') {
       if (viewMode !== 'dashboard') setViewMode('dashboard');
+      return;
+    }
+    if (path === '/seller' || path === '/seller/shop') {
+      if (viewMode !== 'seller_shop') setViewMode('seller_shop');
+      return;
+    }
+    if (path === '/account/favorites' || path === '/customer') {
+      if (viewMode !== 'customer_area') setViewMode('customer_area');
       return;
     }
 
@@ -257,6 +267,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
     setViewMode('dashboard');
     setLocation('/dashboard');
+  }, [currentUser, handleOpenAuthModal, setLocation]);
+
+  const handleNavigateSellerShop = useCallback(() => {
+    if (!currentUser) {
+      handleOpenAuthModal('Connectez-vous pour gérer votre boutique.');
+      return;
+    }
+    if (currentUser.role !== 'SELLER') return;
+    setViewMode('seller_shop');
+    setLocation('/seller');
+  }, [currentUser, handleOpenAuthModal, setLocation]);
+
+  const handleNavigateCustomerArea = useCallback(() => {
+    if (!currentUser) {
+      handleOpenAuthModal('Connectez-vous pour accéder à votre espace.');
+      return;
+    }
+    setViewMode('customer_area');
+    setLocation('/account/favorites');
   }, [currentUser, handleOpenAuthModal, setLocation]);
 
   const handleNavigateModeration = useCallback(() => {
@@ -407,7 +436,7 @@ const toggleFavorite = useCallback(async (productId: string) => {
       productModalData, setProductModalData,
       whatsAppModalData, setWhatsAppModalData,
       handleNavigateHome, handleSelectShopVitrine, handleSelectProductDetail,
-      handleNavigateDashboard, handleNavigateModeration, handleNavigateAnalytics, handleOpenAuthModal,
+      handleNavigateDashboard, handleNavigateSellerShop, handleNavigateCustomerArea, handleNavigateModeration, handleNavigateAnalytics, handleOpenAuthModal,
       handleLogout, handleChangeRole, handleResetData,
       handleFilterChange, handleClearFilters,
       handleQuickWhatsApp, handleSaveShop, handleSaveProduct, handleAuthenticateStaff,

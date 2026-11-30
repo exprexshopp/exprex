@@ -32,7 +32,7 @@ export function BottomNav() {
       icon: LayoutDashboard,
       label: 'Mon Espace',
       action: handleNavigateDashboard,
-      active: viewMode === 'dashboard' || viewMode === 'analytics',
+      active: viewMode === 'dashboard' || viewMode === 'seller_shop' || viewMode === 'customer_area' || viewMode === 'analytics',
     },
     ...(currentUser?.role === 'ADMIN' || currentUser?.is_staff
       ? [
