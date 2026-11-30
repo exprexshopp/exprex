@@ -1,4 +1,4 @@
-"""API chat web — Exprex AI Shopping (optimisé)."""
+"""API chat web — Exprex AI Shopping (intent LLM + catalogue déterministe)."""
 
 from __future__ import annotations
 
@@ -26,19 +26,17 @@ from app.services.context import (
     find_product,
     list_categories,
     build_rich_payload,
-    extract_price_from_text,
-    strip_markdown_links,
     sanitize_assistant_text,
     structured_focus_reply,
     structured_matches_reply,
     products_mentioned_in_text,
-    is_meta_or_social,
-    is_categories_intent,
-    is_shops_intent,
-    is_rejection_intent,
     list_shops,
+    list_shop_cities,
+    find_shops,
+    format_shop_summary,
+    format_shops_list,
 )
-from app.services.llm import generate_reply
+from app.services.llm import classify_intent, generate_reply, explain_then_catalog
 from app.utils.ids import new_id
 
 router = APIRouter(prefix="/chat", tags=["chat"])
@@ -60,7 +58,6 @@ def _find_active_session(
         if s and s.is_active:
             return s
 
-    # Réutiliser la dernière session active du visiteur (évite de multiplier les sessions)
     cutoff = datetime.now(timezone.utc) - timedelta(hours=settings.SESSION_TTL_HOURS)
     q = (
         db.query(ChatSession)
@@ -73,7 +70,6 @@ def _find_active_session(
     s = q.first()
     if not s:
         return None
-    # TTL soft : si last_message trop vieux, nouvelle session
     ref = s.last_message_at or s.created_at
     if ref and ref.replace(tzinfo=timezone.utc) < cutoff:
         return None
@@ -166,52 +162,25 @@ async def send_message(payload: ChatSendIn, db: Session = Depends(get_db)):
     db.add(user_msg)
     db.flush()
 
-    # Catalogue complet
     all_products = load_catalog_products(db, shop_id=session.shop_id)
+    categories = list_categories(all_products)
+    shop_names = list_shops(all_products)
+    cities = list_shop_cities(all_products)
+    max_cards = getattr(settings, "MAX_PRODUCT_CARDS", 5)
 
-    msg_l = (text or "").lower()
+    intent_data = await classify_intent(
+        user_message=text,
+        categories=categories,
+        shop_names=shop_names,
+        cities=cities,
+    )
+    intent = intent_data.get("intent") or "other"
+    query = (intent_data.get("query") or text).strip()
+    shop_hint = intent_data.get("shop_hint")
+    city_hint = intent_data.get("city_hint")
+    product_hint = intent_data.get("product_hint")
 
-    # Messages sociaux / identité : réponse courte, PAS de cartes produit
-    if is_meta_or_social(text):
-        if any(w in msg_l for w in ("bonjour", "salut", "hello", "bonsoir", "hey")):
-            reply_text = (
-                "Bonjour ! Je suis l'assistant Exprex. "
-                "Indiquez un produit, une catégorie ou un budget."
-            )
-        elif any(w in msg_l for w in ("qui es", "qui etes", "c'est quoi", "aide")):
-            reply_text = (
-                "Je suis l'assistant shopping Exprex. "
-                "Je vous aide à trouver des articles sur le catalogue "
-                "(prix, boutiques, catégories). Que cherchez-vous ?"
-            )
-        elif any(w in msg_l for w in ("merci", "thanks")):
-            reply_text = "Avec plaisir. Dites-moi si vous cherchez un autre article."
-        elif any(w in msg_l for w in ("comment vas", "ca va", "ça va", "comment allez")):
-            reply_text = "Très bien, merci. Comment puis-je vous aider sur Exprex ?"
-        else:
-            reply_text = (
-                "Je suis là pour vous aider à trouver des produits sur Exprex. "
-                "Indiquez un nom d'article, une catégorie ou un budget."
-            )
-        reply_text = sanitize_assistant_text(reply_text)
-        bot_msg = ChatMessage(
-            id=new_id("msg_"),
-            session_id=session.id,
-            role="assistant",
-            content=reply_text,
-            rich_json=None,
-        )
-        db.add(bot_msg)
-        session.last_message_at = datetime.now(timezone.utc)
-        db.commit()
-        db.refresh(user_msg)
-        db.refresh(bot_msg)
-        return ChatSendOut(
-            session_id=session.id,
-            user_message=_msg_out(user_msg),
-            assistant_message=_msg_out(bot_msg),
-        )
-
+    msg_l = text.lower()
     interest_about_page = any(
         w in msg_l
         for w in (
@@ -220,16 +189,12 @@ async def send_message(payload: ChatSendIn, db: Session = Depends(get_db)):
         )
     )
 
-    # Produit envoyé par le front (fiche ouverte) — ne s'applique QUE si le message
-    # parle encore de ce produit. Sinon "pc" / "yes" garderaient la Robe de la session.
     payload_slug = getattr(payload, "product_slug", None)
     payload_name = getattr(payload, "product_name", None)
     session_slug = session.product_slug
 
     def _resolve_product(slug, name, price, image, desc, pid):
-        found = find_product(
-            all_products, slug=slug, name=name, price=price
-        )
+        found = find_product(all_products, slug=slug, name=name, price=price)
         if found:
             return found
         if slug or name:
@@ -261,226 +226,232 @@ async def send_message(payload: ChatSendIn, db: Session = Depends(get_db)):
         candidate = find_product(all_products, slug=session_slug)
 
     focused_product = None
-    if candidate:
-        cname = (candidate.get("name") or "").lower()
-        cslug = (candidate.get("slug") or "").lower()
-        relates = False
-        if cname and cname in msg_l:
-            relates = True
-        if cslug and cslug.replace("-", " ") in msg_l:
-            relates = True
-        if interest_about_page and (payload_slug or payload_name):
-            # Message type "Je m'intéresse à …" depuis la fiche ouverte
-            relates = True
-        if relates:
-            focused_product = candidate
+    if candidate and (
+        intent in ("product_focus", "product_search")
+        or interest_about_page
+        or (candidate.get("name") or "").lower() in msg_l
+    ):
+        focused_product = candidate
+    if intent == "product_focus" and candidate:
+        focused_product = candidate
 
-    # Recherche : uniquement le texte utilisateur (pas le nom du produit de session)
-    matched = filter_products(all_products, text, limit=8)
+    search_q = product_hint or query or text
+    matched = filter_products(all_products, search_q, limit=8) if all_products else []
     if focused_product:
         fid = focused_product.get("id") or focused_product.get("slug")
         matched = [focused_product] + [
             p for p in matched if (p.get("id") or p.get("slug")) != fid
         ]
 
-    recs = []
-    if focused_product:
-        fname = (focused_product.get("name") or "").lower()
-        fcat = (focused_product.get("category") or "").lower()
-        fid = focused_product.get("id") or focused_product.get("slug")
-        for p in matched + all_products:
-            key = p.get("id") or p.get("slug")
-            if key == fid:
-                continue
-            pn = (p.get("name") or "").lower()
-            pc = (p.get("category") or "").lower()
-            if fname and (fname in pn or pn in fname):
-                recs.append(p)
-            elif fcat and pc == fcat and len(recs) < 2:
-                recs.append(p)
-            if len(recs) >= 4:
-                break
-    else:
-        recs = list(matched[:4])
-
-    # Intentions conversationnelles (prioritaires sur la recherche produit)
-    categories_q = is_categories_intent(text)
-    shops_q = is_shops_intent(text)
-    rejection_q = is_rejection_intent(text)
-
-    product_intent = any(
-        w in msg_l
-        for w in (
-            "intéresse", "interesse", "conseille", "recommande",
-            "cherche", "montre", "prix",
-            "robe", "talon", "pc", "ordinateur", "chaussure", "parfum", "ensemble",
-            "gaming", "électronique", "electronique", "ssd", "budget",
-            "projecteur", "moniteur", "laptop", "telephone", "smartphone",
-        )
-    )
-    # "propose" seul ne force pas le mode produit si on demande des catégories
-    if "propose" in msg_l and not categories_q and not shops_q:
-        product_intent = True
-    if any(w in msg_l for w in ("produit", "article")) and not categories_q and not shops_q:
-        # "pas de produits" = rejection, pas intent produit
-        if not rejection_q:
-            product_intent = True
-
-    greeting = any(
-        msg_l.strip() == w or msg_l.strip().startswith(w + " ")
-        for w in ("bonjour", "salut", "hello", "bonsoir", "hey")
-    )
-
     reply_text = ""
     rich = None
 
-    # 1) Catégories (même si "disponible" / "propose" dans la phrase)
-    if categories_q:
-        cats = list_categories(all_products)
-        if cats:
+    if intent == "greeting":
+        reply_text = (
+            "Bonjour ! Je suis l'assistant Exprex. "
+            "Indiquez un produit, une catégorie, une boutique ou une ville."
+        )
+
+    elif intent == "identity":
+        reply_text = (
+            "Je suis l'assistant shopping Exprex. "
+            "Je vous aide à trouver des articles, parcourir les catégories, "
+            "et obtenir des infos sur les boutiques (ville, adresse, contact). "
+            "Que cherchez-vous ?"
+        )
+
+    elif intent == "help":
+        reply_text = (
+            "Sur Exprex vous pouvez :\n"
+            "• Chercher un produit ou un budget\n"
+            "• Lister les catégories ou les boutiques\n"
+            "• Demander les boutiques d'une ville (ex. Maroua)\n"
+            "• Obtenir le résumé d'une boutique\n"
+            "• Poser une question sur l'usage d'un article\n"
+            "La commande se finalise ensuite avec le vendeur (WhatsApp)."
+        )
+
+    elif intent == "rejection":
+        reply_text = (
+            "D'accord. Précisez une catégorie, une ville, un budget "
+            "ou le nom d'un article / d'une boutique."
+        )
+
+    elif intent == "list_categories":
+        if categories:
             reply_text = (
                 "Voici les catégories disponibles sur Exprex :\n"
-                + "\n".join(f"• {c}" for c in cats)
-                + "\n\nIndiquez une catégorie ou un nom de produit pour afficher des articles."
+                + "\n".join(f"• {c}" for c in categories)
+                + "\n\nIndiquez une catégorie ou un produit pour afficher des articles."
             )
         else:
             reply_text = (
                 "Les catégories se synchronisent. "
                 "Réessayez dans un instant ou parcourez l'accueil Exprex."
             )
-        # Jamais de cartes produit pour une question catégories
-        matched = []
-        focused_product = None
-    # 2) Boutiques / vendeurs
-    elif shops_q:
-        shops = list_shops(all_products)
-        if shops:
+
+    elif intent == "list_shops":
+        shops = find_shops(all_products, limit=20)
+        reply_text = format_shops_list(shops)
+
+    elif intent == "shops_by_city":
+        city = city_hint or ""
+        shops = find_shops(all_products, city_hint=city or None, limit=20)
+        reply_text = format_shops_list(shops, city=city or city_hint or "cette ville")
+
+    elif intent == "shop_info":
+        shops = find_shops(all_products, name_hint=shop_hint or query, limit=5)
+        if not shops and shop_hint:
+            shops = find_shops(all_products, name_hint=shop_hint, limit=5)
+        if len(shops) == 1:
+            reply_text = format_shop_summary(shops[0])
+            samples = []
+            for p in all_products:
+                if shops[0].get("shop_id") and p.get("shop_id") == shops[0].get("shop_id"):
+                    samples.append(p)
+                elif (p.get("shop_name") or "").lower() == (shops[0].get("shop_name") or "").lower():
+                    samples.append(p)
+                if len(samples) >= max_cards:
+                    break
+            if samples:
+                rich = build_rich_payload(
+                    focused=samples[0],
+                    recommendations=samples[1:max_cards],
+                    max_cards=max_cards,
+                )
+        elif shops:
             reply_text = (
-                "Boutiques présentes sur le catalogue :\n"
-                + "\n".join(f"• {s}" for s in shops)
-                + "\n\nDonnez le nom d'une boutique ou d'un produit pour affiner."
+                "Plusieurs boutiques correspondent. Précisez le nom :\n"
+                + "\n".join(f"• {s.get('shop_name')}" for s in shops[:8])
             )
         else:
-            reply_text = "Aucune boutique n'est encore listée dans le catalogue synchronisé."
-        matched = []
-        focused_product = None
-    # 3) Refus ("j'en veux pas", "pas de produits")
-    elif rejection_q and not product_intent:
-        reply_text = (
-            "D'accord. Dites-moi plutôt une catégorie, un budget "
-            "ou le nom d'un article que vous recherchez."
-        )
-        matched = []
-        focused_product = None
-    elif greeting and len(msg_l) < 40 and not product_intent:
-        reply_text = (
-            "Bonjour ! Je suis l'assistant Exprex. "
-            "Indiquez un produit, une catégorie ou un budget."
-        )
-    elif not all_products:
-        reply_text = (
-            "Le catalogue est momentanément indisponible. "
-            "Réessayez dans un instant ou parcourez les produits sur Exprex."
-        )
-    elif product_intent or focused_product or matched:
-        # Toujours attacher des cartes si on a un focus ou des matches catalogue
-        max_cards = getattr(settings, "MAX_PRODUCT_CARDS", 5)
-        card_products = []
-        if focused_product:
-            reply_text = structured_focus_reply(focused_product, alternatives=recs)
-            card_products = [focused_product] + list(recs or [])
-        elif matched:
-            reply_text = structured_matches_reply(matched, query=text)
-            card_products = list(matched)
-        else:
             reply_text = (
-                "Aucun article ne correspond précisément à cette demande dans le catalogue. "
-                "Essayez un autre mot-clé ou une catégorie (Mode, Électronique…)."
+                "Je ne trouve pas cette boutique dans le catalogue synchronisé. "
+                "Demandez « boutiques disponibles » pour voir la liste."
             )
+
+    elif intent == "product_explain":
+        explain_matches = matched or filter_products(all_products, search_q, limit=5)
+        reply_text = await explain_then_catalog(
+            user_message=text,
+            matched_products=explain_matches,
+        )
         reply_text = sanitize_assistant_text(reply_text or "")
-        if card_products:
+        if explain_matches:
+            rich = build_rich_payload(
+                focused=explain_matches[0],
+                recommendations=explain_matches[1:max_cards],
+                max_cards=max_cards,
+            )
+
+    elif intent in ("product_search", "product_focus") or focused_product:
+        if not all_products:
+            reply_text = (
+                "Le catalogue est momentanément indisponible. "
+                "Réessayez dans un instant ou parcourez les produits sur Exprex."
+            )
+        elif focused_product:
+            recs = [p for p in matched if (p.get("id") or p.get("slug")) != (
+                focused_product.get("id") or focused_product.get("slug")
+            )][:4]
+            reply_text = structured_focus_reply(focused_product, alternatives=recs)
+            card_products = [focused_product] + recs
             rich = build_rich_payload(
                 focused=card_products[0],
                 recommendations=card_products[1:max_cards],
                 max_cards=max_cards,
             )
         elif matched:
+            reply_text = structured_matches_reply(matched, query=search_q)
             rich = build_rich_payload(
                 focused=matched[0],
                 recommendations=matched[1:max_cards],
                 max_cards=max_cards,
             )
-    else:
-        system = build_system_prompt(
-            products=matched if matched else all_products[: settings.CATALOG_PROMPT_LIMIT],
-            shop_name=session.shop_slug,
-            product_focus=None,
-            focused_product=None,
-            categories=list_categories(all_products),
-        )
-        history_rows = (
-            db.query(ChatMessage)
-            .filter(ChatMessage.session_id == session.id)
-            .order_by(ChatMessage.created_at.desc())
-            .limit(settings.MAX_HISTORY_MESSAGES)
-            .all()
-        )
-        history = [
-            {
-                "role": m.role if m.role in ("user", "assistant") else "user",
-                "content": m.content,
-            }
-            for m in reversed(history_rows)
-            if m.id != user_msg.id
-        ]
-        reply_text = await generate_reply(
-            system_prompt=system,
-            history=history,
-            user_message=text,
-            products_for_mock=all_products,
-            focused_product=None,
-        )
-        reply_text = sanitize_assistant_text(reply_text or "")
-        max_cards = getattr(settings, "MAX_PRODUCT_CARDS", 5)
-        cited = products_mentioned_in_text(reply_text, all_products, limit=max_cards)
-        # Préférer les matches de la requête, puis les produits cités dans le texte
-        pool = []
-        seen = set()
-        for p in list(matched or []) + list(cited or []):
-            key = p.get("id") or p.get("slug")
-            if not key or key in seen:
-                continue
-            seen.add(key)
-            pool.append(p)
-            if len(pool) >= max_cards:
-                break
-        if pool:
-            rich = build_rich_payload(
-                focused=pool[0],
-                recommendations=pool[1:max_cards],
-                max_cards=max_cards,
+        else:
+            reply_text = (
+                "Aucun article ne correspond précisément à cette demande. "
+                "Essayez un autre mot-clé, une catégorie ou une boutique."
             )
 
-    # Filet de sécurité final (anti "—", anti stock, anti liens)
+    else:
+        if not all_products:
+            reply_text = (
+                "Le catalogue est momentanément indisponible. "
+                "Réessayez dans un instant."
+            )
+        else:
+            system = build_system_prompt(
+                products=matched if matched else all_products[: settings.CATALOG_PROMPT_LIMIT],
+                shop_name=session.shop_slug,
+                product_focus=None,
+                focused_product=None,
+                categories=categories,
+            )
+            shops_idx = find_shops(all_products, limit=25)
+            shop_lines = []
+            for s in shops_idx[:15]:
+                shop_lines.append(
+                    f"- {s.get('shop_name')} | ville:{s.get('shop_city') or '-'} | "
+                    f"adr:{(s.get('shop_location') or '-')[:40]} | "
+                    f"n={s.get('product_count') or 0}"
+                )
+            system += (
+                "\nBoutiques (extrait public) :\n"
+                + ("\n".join(shop_lines) if shop_lines else "(aucune)")
+                + "\nSi on te demande une ville ou une boutique, utilise ces données uniquement.\n"
+            )
+            history_rows = (
+                db.query(ChatMessage)
+                .filter(ChatMessage.session_id == session.id)
+                .order_by(ChatMessage.created_at.desc())
+                .limit(settings.MAX_HISTORY_MESSAGES)
+                .all()
+            )
+            history = [
+                {
+                    "role": m.role if m.role in ("user", "assistant") else "user",
+                    "content": m.content,
+                }
+                for m in reversed(history_rows)
+                if m.id != user_msg.id
+            ]
+            reply_text = await generate_reply(
+                system_prompt=system,
+                history=history,
+                user_message=text,
+                products_for_mock=all_products,
+                focused_product=None,
+            )
+            reply_text = sanitize_assistant_text(reply_text or "")
+            cited = products_mentioned_in_text(reply_text, all_products, limit=max_cards)
+            pool = []
+            seen = set()
+            for p in list(matched or []) + list(cited or []):
+                key = p.get("id") or p.get("slug")
+                if not key or key in seen:
+                    continue
+                seen.add(key)
+                pool.append(p)
+                if len(pool) >= max_cards:
+                    break
+            if pool:
+                rich = build_rich_payload(
+                    focused=pool[0],
+                    recommendations=pool[1:max_cards],
+                    max_cards=max_cards,
+                )
+
     reply_text = sanitize_assistant_text(reply_text or "")
-    max_cards = getattr(settings, "MAX_PRODUCT_CARDS", 5)
-    # Si des produits sont listés dans le texte ou matchés mais rich vide, re-détecter
-    if not rich and all_products:
-        cited = products_mentioned_in_text(reply_text or "", all_products, limit=max_cards)
-        pool = []
-        seen = set()
-        for p in list(matched or []) + list(cited or []):
-            key = p.get("id") or p.get("slug")
-            if not key or key in seen:
-                continue
-            seen.add(key)
-            pool.append(p)
-            if len(pool) >= max_cards:
-                break
-        if pool:
+
+    if not rich and all_products and reply_text and intent in (
+        "product_search", "product_focus", "product_explain", "other", "shop_info"
+    ):
+        cited = products_mentioned_in_text(reply_text, all_products, limit=max_cards)
+        if cited:
             rich = build_rich_payload(
-                focused=pool[0],
-                recommendations=pool[1:max_cards],
+                focused=cited[0],
+                recommendations=cited[1:max_cards],
                 max_cards=max_cards,
             )
 

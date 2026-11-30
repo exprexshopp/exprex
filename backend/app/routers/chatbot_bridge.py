@@ -92,6 +92,9 @@ def _products_payload(db: Session, shop_id: Optional[str] = None) -> list[dict]:
                 "shop_location": shop.location if shop else None,
                 "shop_phone": shop.phone if shop else None,
                 "shop_description": (shop.description if shop else None) or "",
+                "shop_hours": getattr(shop, "hours", None) if shop else None,
+                "shop_facebook": getattr(shop, "facebook", None) if shop else None,
+                "shop_instagram": getattr(shop, "instagram", None) if shop else None,
             }
         )
     return out

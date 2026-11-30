@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict
 from typing import Optional, List, Any
 from datetime import datetime
 
@@ -61,6 +61,9 @@ class ChatSendOut(BaseModel):
 
 
 class CatalogProductIn(BaseModel):
+    """Produit + infos boutique visibles client (sync marketplace)."""
+    model_config = ConfigDict(extra="ignore")
+
     id: str
     name: str
     description: Optional[str] = None
@@ -72,6 +75,15 @@ class CatalogProductIn(BaseModel):
     shop_id: Optional[str] = None
     shop_name: Optional[str] = None
     shop_slug: Optional[str] = None
+    # Infos boutique publiques
+    shop_city: Optional[str] = None
+    shop_location: Optional[str] = None
+    shop_phone: Optional[str] = None
+    shop_whatsapp: Optional[str] = None
+    shop_description: Optional[str] = None
+    shop_hours: Optional[str] = None
+    shop_facebook: Optional[str] = None
+    shop_instagram: Optional[str] = None
 
 
 class CatalogSyncIn(BaseModel):

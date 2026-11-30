@@ -216,18 +216,194 @@ def is_rejection_intent(text: str) -> bool:
     )
 
 
-def list_shops(products: List[dict], limit: int = 20) -> List[str]:
-    """Noms de boutiques distincts présents dans le snapshot catalogue."""
+
+def build_shops_index(products: List[dict]) -> List[dict]:
+    """Agrège les infos boutique uniques à partir du snapshot produits (données publiques)."""
+    by_key: dict = {}
+    for p in products or []:
+        sid = p.get("shop_id") or p.get("shop_slug") or p.get("shop_name")
+        if not sid:
+            continue
+        key = str(sid).lower()
+        entry = by_key.get(key)
+        if not entry:
+            entry = {
+                "shop_id": p.get("shop_id"),
+                "shop_name": p.get("shop_name"),
+                "shop_slug": p.get("shop_slug"),
+                "shop_city": p.get("shop_city") or p.get("city"),
+                "shop_location": p.get("shop_location") or p.get("location"),
+                "shop_phone": p.get("shop_phone"),
+                "shop_whatsapp": p.get("shop_whatsapp"),
+                "shop_description": p.get("shop_description") or "",
+                "shop_hours": p.get("shop_hours"),
+                "shop_facebook": p.get("shop_facebook"),
+                "shop_instagram": p.get("shop_instagram"),
+                "product_count": 0,
+                "categories": set(),
+                "sample_products": [],
+            }
+            by_key[key] = entry
+        entry["product_count"] += 1
+        cat = (p.get("category") or "").strip()
+        if cat:
+            entry["categories"].add(cat)
+        if len(entry["sample_products"]) < 5:
+            entry["sample_products"].append(
+                {
+                    "name": p.get("name"),
+                    "price": p.get("price"),
+                    "slug": p.get("slug"),
+                    "image": p.get("image"),
+                }
+            )
+        # compléter champs manquants si un produit plus riche arrive
+        for fld in (
+            "shop_name", "shop_slug", "shop_city", "shop_location",
+            "shop_phone", "shop_whatsapp", "shop_description",
+            "shop_hours", "shop_facebook", "shop_instagram",
+        ):
+            if not entry.get(fld) and p.get(fld):
+                entry[fld] = p.get(fld)
+
+    out = []
+    for e in by_key.values():
+        e["categories"] = sorted(e["categories"])
+        out.append(e)
+    out.sort(key=lambda x: (x.get("shop_name") or "").lower())
+    return out
+
+
+def list_shops(products: List[dict], limit: int = 30) -> List[str]:
+    """Noms de boutiques (compat)."""
+    return [s.get("shop_name") for s in build_shops_index(products) if s.get("shop_name")][:limit]
+
+
+def list_shop_cities(products: List[dict]) -> List[str]:
     seen = set()
     out = []
-    for p in products or []:
-        name = (p.get("shop_name") or "").strip()
-        if name and name.lower() not in seen:
-            seen.add(name.lower())
-            out.append(name)
-            if len(out) >= limit:
-                break
+    for s in build_shops_index(products):
+        c = (s.get("shop_city") or "").strip()
+        if c and c.lower() not in seen:
+            seen.add(c.lower())
+            out.append(c)
     return out
+
+
+def find_shops(
+    products: List[dict],
+    *,
+    name_hint: Optional[str] = None,
+    city_hint: Optional[str] = None,
+    limit: int = 10,
+) -> List[dict]:
+    shops = build_shops_index(products)
+    if not shops:
+        return []
+    scored = []
+    nh = _norm(name_hint or "")
+    ch = _norm(city_hint or "")
+    for s in shops:
+        score = 0.0
+        sn = _norm(s.get("shop_name") or "")
+        ss = _norm(s.get("shop_slug") or "")
+        sc = _norm(s.get("shop_city") or "")
+        sl = _norm(s.get("shop_location") or "")
+        if nh:
+            if nh == sn or nh in sn or sn in nh:
+                score += 12
+            elif nh in ss:
+                score += 8
+            else:
+                for tok in nh.split():
+                    if len(tok) > 2 and tok in sn:
+                        score += 3
+        if ch:
+            if ch == sc or ch in sc or sc in ch:
+                score += 10
+            elif ch in sl:
+                score += 6
+            elif not nh:
+                # filtre ville strict si pas de nom
+                score -= 5
+        if score > 0 or (not nh and not ch):
+            scored.append((score if (nh or ch) else 1.0, s))
+    if nh or ch:
+        scored = [(sc, s) for sc, s in scored if sc > 0]
+    scored.sort(key=lambda x: -x[0])
+    return [s for _, s in scored[:limit]]
+
+
+def format_shop_summary(shop: dict) -> str:
+    """Résumé pro d'une boutique (données publiques uniquement)."""
+    name = shop.get("shop_name") or "Boutique"
+    lines = [f"{name}"]
+    city = (shop.get("shop_city") or "").strip()
+    loc = (shop.get("shop_location") or "").strip()
+    if city or loc:
+        lines.append(" · ".join(x for x in (city, loc) if x))
+    desc = (shop.get("shop_description") or "").strip()
+    if desc:
+        short = desc[:220].rsplit(" ", 1)[0] if len(desc) > 220 else desc
+        lines.append(short.rstrip(".,;") + ".")
+    cats = shop.get("categories") or []
+    if cats:
+        lines.append("Catégories : " + ", ".join(cats[:8]))
+    n = shop.get("product_count") or 0
+    if n:
+        lines.append(f"{n} article(s) listé(s) sur Exprex.")
+    contact = []
+    if shop.get("shop_phone"):
+        contact.append(f"Tél. {shop['shop_phone']}")
+    if shop.get("shop_whatsapp"):
+        contact.append(f"WhatsApp {shop['shop_whatsapp']}")
+    if contact:
+        lines.append(" · ".join(contact))
+    hours = (shop.get("shop_hours") or "").strip()
+    if hours and hours not in ("{}", "null", "[]"):
+        # hours may be JSON string
+        try:
+            import json as _json
+            h = _json.loads(hours)
+            if isinstance(h, dict):
+                hours = ", ".join(f"{k}: {v}" for k, v in list(h.items())[:4])
+        except Exception:
+            pass
+        if hours and len(hours) < 180:
+            lines.append(f"Horaires : {hours}")
+    return "\n".join(lines)
+
+
+def format_shops_list(shops: List[dict], *, city: Optional[str] = None) -> str:
+    if not shops:
+        if city:
+            return (
+                f"Aucune boutique n'est listée à {city} dans le catalogue synchronisé. "
+                "Essayez une autre ville (Douala, Yaoundé, Garoua…)."
+            )
+        return "Aucune boutique n'est encore synchronisée sur le catalogue."
+    header = (
+        f"Boutiques à {city} :"
+        if city
+        else "Boutiques présentes sur Exprex :"
+    )
+    lines = [header]
+    for s in shops[:15]:
+        name = s.get("shop_name") or "?"
+        c = s.get("shop_city") or ""
+        n = s.get("product_count") or 0
+        line = f"• {name}"
+        extra = []
+        if c:
+            extra.append(c)
+        if n:
+            extra.append(f"{n} article(s)")
+        if extra:
+            line += f" ({', '.join(extra)})"
+        lines.append(line)
+    lines.append("Demandez le nom d'une boutique pour un résumé détaillé.")
+    return "\n".join(lines)
+
 
 
 def filter_products(products: List[dict], query: str, limit: int = 8) -> List[dict]:
