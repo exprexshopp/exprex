@@ -303,14 +303,93 @@ Catalogue (extrait à utiliser exclusivement) :
 """
 
 
-def should_attach_product_cards(user_message: str, *, has_matches: bool = False) -> bool:
+def should_attach_product_cards(
+    user_message: str,
+    *,
+    matched_products: Optional[List[dict]] = None,
+    focused_product: Optional[dict] = None,
+) -> bool:
     """
-    Cartes produit uniquement si l'intention porte sur des articles.
-    Pas de cartes pour: salutations, catégories seules, questions vendeurs génériques, merci, etc.
+    Cartes ssi on recommande / présente des articles concrets.
+    - Oui : intérêt produit, recherche, recommandation, matches catalogue
+    - Non : salutations, pure navigation, questions hors catalogue
     """
     msg = _norm(user_message or "")
     if not msg:
         return False
+
+    # Social / court
+    if any(msg.strip() == w or msg.startswith(w + " ") for w in (
+        "bonjour", "salut", "hello", "bonsoir", "hey", "merci", "thanks", "ok", "daccord",
+    )) and len(msg) < 24:
+        return False
+
+    if focused_product:
+        if any(w in msg for w in (
+            "interesse", "conseille", "prix", "dispo", "disponible", "stock",
+            "ce produit", "cet article", "propose", "similaire",
+        )):
+            return True
+
+    if matched_products:
+        if any(w in msg for w in (
+            "cherche", "montre", "montrer", "veux", "voudrais", "propose", "recommande",
+            "conseille", "robe", "talon", "produit", "article", "prix", "pc", "ordinateur",
+            "chaussure", "parfum", "ensemble", "jupe", "haut", "ssd", "gaming", "electronique",
+            "avoir", "quel", "quelle", "des ",
+        )):
+            return True
+        # "propose moi des X" with matches
+        if any(w in msg for w in ("propose", "recommande", "montre", "cherche")):
+            return True
+
+    return False
+
+
+def products_mentioned_in_text(text: str, catalog: List[dict], limit: int = 6) -> List[dict]:
+    """Retrouve les produits du catalogue explicitement cités dans une réponse texte."""
+    if not text or not catalog:
+        return []
+    blob = _norm(text)
+    found = []
+    seen = set()
+    # longer names first
+    ranked = sorted(catalog, key=lambda p: len(str(p.get("name") or "")), reverse=True)
+    for p in ranked:
+        name = _norm(p.get("name") or "")
+        slug = _norm(p.get("slug") or "")
+        if len(name) < 3:
+            continue
+        key = p.get("id") or p.get("slug")
+        if key in seen:
+            continue
+        if name in blob or (slug and slug.replace("-", " ") in blob):
+            found.append(p)
+            seen.add(key)
+        if len(found) >= limit:
+            break
+    return found
+
+
+def structured_matches_reply(matches: List[dict], *, query: str = "") -> str:
+    """Réponse courte + listes sans URL quand on a des matches catalogue."""
+    if not matches:
+        return (
+            "Je ne trouve pas d'article correspondant dans le catalogue actuel. "
+            "Essayez un autre mot-clé (ex. robe, talon, parfum) ou parcourez les catégories."
+        )
+    lines = ["Voici ce que je trouve dans le catalogue :"]
+    for p in matches[:5]:
+        stock = "en stock" if p.get("in_stock", True) else "rupture"
+        shop = (p.get("shop_name") or "").strip()
+        line = f"• {p.get('name')} — {p.get('price')} FCFA ({stock})"
+        if shop:
+            line += f" — {shop}"
+        lines.append(line)
+    lines.append("Les fiches sont disponibles sous forme de cartes ci-dessous.")
+    return "\n".join(lines)
+
+
 
     # Intentions qui NE demandent PAS de cartes
     no_card = (

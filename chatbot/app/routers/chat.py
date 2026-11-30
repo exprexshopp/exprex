@@ -29,7 +29,8 @@ from app.services.context import (
     extract_price_from_text,
     strip_markdown_links,
     structured_focus_reply,
-    should_attach_product_cards,
+    structured_matches_reply,
+    products_mentioned_in_text,
 )
 from app.services.llm import generate_reply
 from app.utils.ids import new_id
@@ -159,7 +160,7 @@ async def send_message(payload: ChatSendIn, db: Session = Depends(get_db)):
     db.add(user_msg)
     db.flush()
 
-    # Catalogue complet pour recherche (non tronqué)
+    # Catalogue complet
     all_products = load_catalog_products(db, shop_id=session.shop_id)
 
     focused_product = find_product(
@@ -168,7 +169,6 @@ async def send_message(payload: ChatSendIn, db: Session = Depends(get_db)):
         name=getattr(payload, "product_name", None),
         price=getattr(payload, "product_price", None),
     )
-    # Fallback : infos page produit envoyées par le front (hors snapshot)
     if not focused_product and (
         getattr(payload, "product_slug", None) or getattr(payload, "product_name", None)
     ):
@@ -180,32 +180,27 @@ async def send_message(payload: ChatSendIn, db: Session = Depends(get_db)):
             "description": getattr(payload, "product_description", None) or "",
             "image": getattr(payload, "product_image", None),
             "in_stock": True,
-            "shop_name": session.shop_slug,
+            "shop_name": getattr(payload, "shop_slug", None) or session.shop_slug,
             "shop_id": session.shop_id,
+            "category": None,
         }
-    # Prix dans le texte si pas de focus
-    if not focused_product:
-        price_hint = extract_price_from_text(text)
-        focused_product = find_product(all_products, name=None, price=price_hint) if False else None
 
-    # Recherche stricte — pas de padding avec produits hors sujet
     query_for_filter = text
     if focused_product and focused_product.get("name"):
         query_for_filter = f"{focused_product.get('name')} {text}"
-    focused = filter_products(all_products, query_for_filter, limit=8)
+    matched = filter_products(all_products, query_for_filter, limit=8)
     if focused_product:
         fid = focused_product.get("id") or focused_product.get("slug")
-        focused = [focused_product] + [
-            p for p in focused if (p.get("id") or p.get("slug")) != fid
+        matched = [focused_product] + [
+            p for p in matched if (p.get("id") or p.get("slug")) != fid
         ]
 
-    # Cartes : produit focus + similaires uniquement (même nom / catégorie)
     recs = []
     if focused_product:
         fname = (focused_product.get("name") or "").lower()
         fcat = (focused_product.get("category") or "").lower()
         fid = focused_product.get("id") or focused_product.get("slug")
-        for p in focused + all_products:
+        for p in matched + all_products:
             key = p.get("id") or p.get("slug")
             if key == fid:
                 continue
@@ -218,34 +213,76 @@ async def send_message(payload: ChatSendIn, db: Session = Depends(get_db)):
             if len(recs) >= 4:
                 break
     else:
-        recs = focused[:4]
+        recs = list(matched[:4])
 
-    # Intention : faut-il afficher des cartes produit ?
-    show_cards = should_attach_product_cards(
-        text,
-        has_matches=bool(focused_product or focused),
-    )
-
-    # Template déterministe seulement si intention produit + produit connu
-    interest = any(
-        w in (text or "").lower()
+    msg_l = (text or "").lower()
+    product_intent = any(
+        w in msg_l
         for w in (
-            "intéresse", "interesse", "conseille", "que me",
-            "ce produit", "cet article", "prix", "dispo", "disponible",
+            "intéresse", "interesse", "conseille", "recommande", "propose",
+            "cherche", "montre", "prix", "dispo", "disponible", "produit", "article",
+            "robe", "talon", "pc", "ordinateur", "chaussure", "parfum", "ensemble",
+            "gaming", "électronique", "electronique", "ssd", "budget",
         )
     )
-    if focused_product and interest and show_cards:
-        reply_text = structured_focus_reply(
-            focused_product,
-            alternatives=recs if show_cards else [],
+    greeting = any(
+        msg_l.strip() == w or msg_l.strip().startswith(w + " ")
+        for w in ("bonjour", "salut", "hello", "bonsoir", "hey")
+    )
+    categories_q = any(
+        w in msg_l for w in ("categorie", "catégorie", "categories", "catégories")
+    )
+
+    reply_text = ""
+    rich = None
+
+    if greeting and len(msg_l) < 40 and not product_intent:
+        reply_text = (
+            "Bonjour ! Je suis l'assistant Exprex. "
+            "Indiquez un produit, une catégorie ou un budget."
         )
+    elif categories_q and not product_intent:
+        cats = list_categories(all_products)
+        if cats:
+            reply_text = "Catégories disponibles :\n" + "\n".join(f"• {c}" for c in cats)
+        else:
+            reply_text = "Parcourez les catégories depuis la page d'accueil Exprex."
+    elif not all_products:
+        reply_text = (
+            "Le catalogue est momentanément indisponible. "
+            "Réessayez dans un instant ou parcourez les produits sur Exprex."
+        )
+    elif product_intent or focused_product:
+        card_products = []
+        if focused_product and any(
+            w in msg_l
+            for w in (
+                "intéresse", "interesse", "conseille", "que me",
+                "ce produit", "prix", "dispo", "disponible",
+            )
+        ):
+            reply_text = structured_focus_reply(focused_product, alternatives=recs)
+            card_products = [focused_product] + recs
+        elif matched:
+            reply_text = structured_matches_reply(matched, query=text)
+            card_products = matched[:5]
+        else:
+            reply_text = (
+                "Aucun article ne correspond précisément à cette demande dans le catalogue. "
+                "Essayez un autre mot-clé ou une catégorie (Mode, Électronique…)."
+            )
+        reply_text = strip_markdown_links(reply_text or "")
+        if card_products:
+            rich = build_rich_payload(
+                focused=card_products[0],
+                recommendations=card_products[1:5],
+            )
     else:
-        # Ne pas forcer le produit focus dans le prompt si pas d'intention produit
         system = build_system_prompt(
-            products=focused if focused else all_products[: settings.CATALOG_PROMPT_LIMIT],
+            products=matched if matched else all_products[: settings.CATALOG_PROMPT_LIMIT],
             shop_name=session.shop_slug,
-            product_focus=session.product_slug if show_cards else None,
-            focused_product=focused_product if show_cards else None,
+            product_focus=None,
+            focused_product=None,
             categories=list_categories(all_products),
         )
         history_rows = (
@@ -267,20 +304,16 @@ async def send_message(payload: ChatSendIn, db: Session = Depends(get_db)):
             system_prompt=system,
             history=history,
             user_message=text,
-            products_for_mock=(focused or all_products) if show_cards else [],
-            focused_product=focused_product if show_cards else None,
+            products_for_mock=all_products,
+            focused_product=None,
         )
-
-    # Jamais de liens texte dans le corps
-    reply_text = strip_markdown_links(reply_text or "")
-
-    # Cartes uniquement si pertinent
-    rich = None
-    if show_cards and (focused_product or recs or focused):
-        rich = build_rich_payload(
-            focused=focused_product if show_cards else None,
-            recommendations=recs if show_cards else [],
-        )
+        reply_text = strip_markdown_links(reply_text or "")
+        cited = products_mentioned_in_text(reply_text, all_products, limit=5)
+        if cited:
+            rich = build_rich_payload(
+                focused=cited[0],
+                recommendations=cited[1:5],
+            )
 
     bot_msg = ChatMessage(
         id=new_id("msg_"),
