@@ -10,7 +10,7 @@ import { getImageUrl } from '@/lib/imageUrl';
 import { logger } from "../lib/logger";
 
 export function SellerDashboard() {
-  const { currentUser, setShopModalData, setProductModalData, handleSelectShopVitrine, handleSelectProductDetail, handleNavigateAnalytics, bumpData, dataVersion } = useApp();
+  const { currentUser, setShopModalData, setProductModalData, handleSelectShopVitrine, handleSelectProductDetail, handleNavigateAnalytics, handleNavigateDashboard, bumpData, dataVersion } = useApp();
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -109,9 +109,20 @@ export function SellerDashboard() {
         <div className="absolute inset-0 opacity-10">
           <img src="/storage/app/visuel.webp" alt="" className="w-full h-full object-cover" />
         </div>
-        <p className="text-indigo-200 text-sm mb-1">Espace Vendeur</p>
-        <h1 className="text-2xl font-bold mb-1">{currentUser.first_name} {currentUser.last_name}</h1>
-        <p className="text-indigo-200 text-sm">{currentUser.email}</p>
+        <div className="flex items-start justify-between gap-3 relative">
+          <div>
+            <p className="text-indigo-200 text-sm mb-1">Espace boutique</p>
+            <h1 className="text-2xl font-bold mb-1">{currentUser.first_name} {currentUser.last_name}</h1>
+            <p className="text-indigo-200 text-sm">{currentUser.email}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => handleNavigateDashboard()}
+            className="shrink-0 text-xs font-semibold px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 border border-white/20"
+          >
+            Compte & messages
+          </button>
+        </div>
       </div>
 
       {!shop ? (
