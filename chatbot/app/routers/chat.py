@@ -28,6 +28,7 @@ from app.services.context import (
     build_rich_payload,
     extract_price_from_text,
     strip_markdown_links,
+    sanitize_assistant_text,
     structured_focus_reply,
     structured_matches_reply,
     products_mentioned_in_text,
@@ -311,7 +312,7 @@ async def send_message(payload: ChatSendIn, db: Session = Depends(get_db)):
                 "Aucun article ne correspond précisément à cette demande dans le catalogue. "
                 "Essayez un autre mot-clé ou une catégorie (Mode, Électronique…)."
             )
-        reply_text = strip_markdown_links(reply_text or "")
+        reply_text = sanitize_assistant_text(reply_text or "")
         if card_products:
             rich = build_rich_payload(
                 focused=card_products[0],
@@ -347,13 +348,21 @@ async def send_message(payload: ChatSendIn, db: Session = Depends(get_db)):
             products_for_mock=all_products,
             focused_product=None,
         )
-        reply_text = strip_markdown_links(reply_text or "")
+        reply_text = sanitize_assistant_text(reply_text or "")
         cited = products_mentioned_in_text(reply_text, all_products, limit=5)
         if cited:
             rich = build_rich_payload(
                 focused=cited[0],
                 recommendations=cited[1:5],
             )
+
+    # Filet de sécurité final (anti "—", anti stock, anti liens)
+    reply_text = sanitize_assistant_text(reply_text or "")
+    # Si des produits sont listés dans le texte mais rich vide, re-détecter
+    if not rich and all_products and reply_text:
+        cited = products_mentioned_in_text(reply_text, all_products, limit=5)
+        if cited:
+            rich = build_rich_payload(focused=cited[0], recommendations=cited[1:5])
 
     bot_msg = ChatMessage(
         id=new_id("msg_"),

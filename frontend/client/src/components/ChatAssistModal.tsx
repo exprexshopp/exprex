@@ -31,36 +31,44 @@ function ProductCardsFromRich({ richJson }: { richJson?: string | null }) {
     url?: string;
   }> = [];
   try {
-    const data = JSON.parse(richJson);
-    products = Array.isArray(data?.products) ? data.products : [];
+    const data = typeof richJson === 'string' ? JSON.parse(richJson) : richJson;
+    if (Array.isArray(data)) products = data;
+    else if (Array.isArray(data?.products)) products = data.products;
   } catch {
     return null;
   }
+  products = (products || []).filter((p) => p && (p.name || p.slug));
   if (!products.length) return null;
 
   return (
-    <div className="flex flex-col gap-1.5 mt-1">
-      {products.slice(0, 5).map((p) => {
+    <div className="flex flex-col gap-1.5 mt-1.5 w-full">
+      {products.slice(0, 6).map((p, idx) => {
         const href = p.url || (p.slug ? `/product/${p.slug}` : undefined);
-        const key = p.id || p.slug || p.name || Math.random().toString(36);
-        const card = (
-          <div className="flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-600 bg-slate-50 dark:bg-slate-900/60 p-2 text-left hover:border-indigo-400 transition-colors">
+        const key = String(p.id || p.slug || p.name || idx);
+        const priceLabel =
+          p.price != null && p.price !== undefined
+            ? `${Number(p.price).toLocaleString('fr-FR')} FCFA`
+            : '';
+        const inner = (
+          <div className="flex items-center gap-2.5 rounded-xl border border-indigo-100 dark:border-indigo-900/50 bg-indigo-50/80 dark:bg-slate-900/80 p-2.5 text-left hover:border-indigo-400 hover:bg-indigo-50 dark:hover:bg-slate-800 transition-colors shadow-sm">
             {p.image ? (
               <img
                 src={p.image}
                 alt=""
-                className="w-11 h-11 rounded-lg object-cover shrink-0 bg-slate-200"
+                className="w-12 h-12 rounded-lg object-cover shrink-0 bg-slate-200"
               />
             ) : (
-              <div className="w-11 h-11 rounded-lg bg-indigo-100 dark:bg-indigo-900/40 shrink-0" />
+              <div className="w-12 h-12 rounded-lg bg-indigo-200/60 dark:bg-indigo-900/40 shrink-0 flex items-center justify-center text-indigo-700 text-xs font-bold">
+                {(p.name || '?').slice(0, 1).toUpperCase()}
+              </div>
             )}
             <div className="min-w-0 flex-1">
               <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
-                {p.name}
+                {p.name || p.slug}
               </p>
-              {p.price != null && (
+              {priceLabel && (
                 <p className="text-[11px] text-indigo-600 dark:text-indigo-400 font-bold">
-                  {Number(p.price).toLocaleString('fr-FR')} FCFA
+                  {priceLabel}
                 </p>
               )}
               {p.shop_name && (
@@ -71,10 +79,10 @@ function ProductCardsFromRich({ richJson }: { richJson?: string | null }) {
         );
         return href ? (
           <a key={key} href={href} className="block no-underline">
-            {card}
+            {inner}
           </a>
         ) : (
-          <div key={key}>{card}</div>
+          <div key={key}>{inner}</div>
         );
       })}
     </div>

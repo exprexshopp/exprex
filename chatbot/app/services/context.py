@@ -347,7 +347,7 @@ def build_system_prompt(
             line += f" | slug:{slug}"
         lines.append(line)
 
-    catalog = "\n".join(lines) if lines else "Catalogue vide — invite à parcourir le site."
+    catalog = "\n".join(lines) if lines else "Catalogue vide : invite à parcourir le site."
     cats = ", ".join(categories or list_categories(products)[:12]) or "non listées"
 
     focus_block = ""
@@ -358,8 +358,8 @@ def build_system_prompt(
 Nom: {fp.get('name')}
 Prix: {fp.get('price')} FCFA
 Stock: {"en stock" if fp.get("in_stock", True) else "rupture"}
-Boutique: {fp.get("shop_name") or "—"}
-Catégorie: {fp.get("category") or "—"}
+Boutique: {fp.get("shop_name") or "-"}
+Catégorie: {fp.get("category") or "-"}
 Description: {str(fp.get("description") or "")[:300]}
 Slug: {fp.get("slug") or fp.get("id")}
 Lien: {settings.EXPREX_FRONTEND_URL}/product/{fp.get("slug") or fp.get("id")}
@@ -377,7 +377,7 @@ Ne dis JAMAIS qu'il n'existe pas s'il est listé ici. Alternatives seulement apr
 FORMAT DE RÉPONSE (obligatoire) :
 1. 1–3 phrases claires en français.
 2. Pour chaque produit recommandé, UNE ligne exacte :
-   • Nom — prix FCFA (stock) — boutique
+   • Nom : prix FCFA (boutique)
    (le front affichera des cartes ; n'invente pas de long paragraphe par produit)
 3. Pas de listes numérotées verbeuses. Pas de "bonne qualité" générique.
 4. N'invente JAMAIS un prix, stock, nom ou boutique hors catalogue.
@@ -385,7 +385,7 @@ FORMAT DE RÉPONSE (obligatoire) :
 6. Si rien ne correspond : dis-le brièvement et propose 2–3 articles proches du catalogue.
 7. Questions catégories → liste les catégories fournies.
 8. Ne promets pas livraison/paiement hors infos catalogue.
-9. INTERDICTION ABSOLUE : aucun lien URL, aucun markdown [texte](url). Les fiches s’affichent en cartes séparées côté interface.
+9. INTERDICTION ABSOLUE : aucun lien URL, aucun markdown [texte](url), aucun caractère tiret long (—). Utilise ":" ou "-". Ne mentionne jamais le stock. Les fiches s’affichent en cartes séparées côté interface.
 10. Si un PRODUIT CONSULTÉ est listé, ne dis JAMAIS qu’il est absent du catalogue.
 
 Catégories connues : {cats}
@@ -526,26 +526,54 @@ def structured_matches_reply(matches: List[dict], *, query: str = "") -> str:
 
 
 def strip_markdown_links(text: str) -> str:
-    """Retire les liens markdown et URLs brutes (les cartes portent les liens)."""
+    """Alias: nettoie liens + tirets cadratin + mentions stock."""
+    return sanitize_assistant_text(text)
+
+
+def sanitize_assistant_text(text: str) -> str:
+    """
+    Nettoyage obligatoire de toute réponse utilisateur :
+    - aucun tiret cadratin / demi-cadratin (— –)
+    - aucun lien markdown ni URL produit
+    - aucune mention de stock
+    - pas de phrase « cartes ci-dessous »
+    """
     if not text:
         return text
-    # [label](url)
+    # Liens markdown [label](url)
     text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)
-    # bare product URLs
+    # URLs
+    text = re.sub(r"https?://[^\s\)]+", "", text)
+    # Tirets typographiques interdits
+    text = text.replace("\u2014", ":").replace("—", ":")
+    text = text.replace("\u2013", "-").replace("–", "-")
+    # Mentions stock
     text = re.sub(
-        r"https?://[^\s\)]+/product/[^\s\)]+",
+        r"\s*\(\s*(en\s+stock|rupture(?:\s+de\s+stock)?)\s*\)",
         "",
         text,
+        flags=re.I,
     )
-    text = re.sub(r"https?://exprex\.vercel\.app[^\s\)]*", "", text)
-    # clean leftover spaces
+    text = re.sub(r"\b(en stock|rupture de stock)\b", "", text, flags=re.I)
+    # Phrase résiduelle
+    text = re.sub(
+        r"Les fiches sont disponibles sous forme de cartes ci-dessous\.?\s*",
+        "",
+        text,
+        flags=re.I,
+    )
     text = re.sub(r"[ \t]{2,}", " ", text)
+    text = re.sub(r" *\n *", "\n", text)
     text = re.sub(r"\n{3,}", "\n\n", text)
+    # Nettoyer " : :" éventuels
+    text = re.sub(r":\s*:", ":", text)
     return text.strip()
 
 
+
+
 def structured_focus_reply(focused: dict, alternatives: Optional[List[dict]] = None) -> str:
-    """Réponse déterministe produit consulté — sans stock ni tiret cadratin."""
+    """Réponse déterministe produit consulté (sans stock, sans tiret cadratin)."""
     name = focused.get("name") or "Cet article"
     price = format_price_fr(focused.get("price"))
     shop = (focused.get("shop_name") or "").strip()
