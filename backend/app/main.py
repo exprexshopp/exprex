@@ -9,7 +9,9 @@ from app.database import engine, Base
 from app.routers import (
     auth, users, shops, products, categories, cities, upload,
     subcategories, moderation_logs, analytics, logs, chatbot_bridge,
+    email_verification,
 )
+from app.models.email_verification import EmailVerification  # noqa: F401
 
 # Creation des tables
 Base.metadata.create_all(bind=engine)
@@ -63,6 +65,7 @@ app.include_router(moderation_logs.router)
 app.include_router(analytics.router)
 app.include_router(logs.router)
 app.include_router(chatbot_bridge.router)
+app.include_router(email_verification.router)
 
 @app.get("/api/health")
 async def health_check():

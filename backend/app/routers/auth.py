@@ -89,9 +89,22 @@ async def register(data: dict, db: Session = Depends(get_db)):
     db.add(new_user)
     db.commit()
     db.refresh(new_user)
-    
+
+    # Envoi code de vérification e-mail (Brevo SMTP) — best-effort
+    try:
+        from app.services import email_otp
+        await email_otp.issue_and_send(db, user=new_user, purpose="signup")
+    except Exception as e:
+        import logging
+        logging.getLogger("exprex.mail").warning("OTP non envoyé à l'inscription: %s", e)
+
     access_token = create_access_token(data={"sub": new_user.id})
-    return {"access_token": access_token, "token_type": "bearer"}
+    return {
+        "access_token": access_token,
+        "token_type": "bearer",
+        "email_verified": bool(getattr(new_user, "email_verified", False)),
+        "email": new_user.email,
+    }
 
 def get_current_user(
     token: str = Depends(oauth2_scheme),

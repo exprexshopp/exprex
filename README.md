@@ -1,25 +1,48 @@
-# express-shop
+# Implémentation e-mail OTP + Brevo — Exprex
 
-## API catalogue paginé
+## Variables Vercel (déjà en place)
 
-`GET /api/products`
+```env
+MAIL_FROM=Exprex <exprexshopp1@gmail.com>
+SMTP_HOST=smtp-relay.brevo.com
+SMTP_PORT=587
+SMTP_USER=...
+SMTP_PASSWORD=...
+SMTP_TLS=true
+MAIL_DEBUG=false
+OTP_TTL_SECONDS=600
+OTP_RESEND_COOLDOWN_SECONDS=60
+OTP_MAX_ATTEMPTS=5
+REQUIRE_EMAIL_VERIFIED=true
+```
 
-Paramètres compatibles : `search`, `city`, `category`, `subcategory`, `price_min`, `price_max`, `sort_by`.
+## 1. Migration SQL (une fois)
 
-Pagination offset :
+```bash
+psql "$DATABASE_URL" -f backend/migrations/001_email_verification.sql
+```
 
-- `page` : entier positif; défaut `1`; les valeurs inférieures à `1` sont ramenées à `1`.
-- `page_size` : défaut `24`, plafonné à `100`.
-- Réponse : `{ products, total, page, page_size, has_more }`.
-- `has_more` est calculé à partir de l’offset réel et du nombre de lignes retournées.
-- Sans `page` ni `page_size`, l’API conserve sa réponse historique sous forme de tableau.
+## 2. Fichiers à copier / fusionner
 
-Pagination cursor optionnelle :
+| Destination | Source |
+|-------------|--------|
+| `backend/app/config.py` | Ajouter les champs MAIL_* / OTP_* (voir fichier fourni) |
+| `backend/app/models/user.py` | + `email_verified`, `email_verified_at` |
+| `backend/app/models/email_verification.py` | nouveau |
+| `backend/app/services/mail.py` | nouveau |
+| `backend/app/services/email_otp.py` | nouveau |
+| `backend/app/schemas/email_verification.py` | nouveau |
+| `backend/app/routers/email_verification.py` | nouveau |
+| `backend/app/routers/auth.py` | envoi OTP après register |
+| `backend/app/main.py` | `include_router(email_verification.router)` |
 
-- `cursor` : dernier identifiant reçu.
-- `limit` : taille de page, plafonnée à `100`.
-- Réponse complémentaire : `next_cursor` lorsqu’une page suivante existe.
+## 3. Front
 
-La grille charge les produits par lots de 24 via `IntersectionObserver`. Le cache navigateur conserve les pages 60 secondes avec une taille maximale de 50 entrées; `dataVersion` invalide le cache catalogue.
+- `emailVerification.ts` + `EmailVerifyModal.tsx`
+- Après login/register : si `email_verified === false`, afficher le modal
 
-Décision C8 : le backend expose une pagination cursor optionnelle via `cursor` et `limit`, tandis que le frontend conserve actuellement la pagination offset. Le cursor est donc disponible pour les clients sensibles aux mutations fréquentes. Le frontend reste protégé par le tri stable et la déduplication par identifiant.
+## API
+
+- `POST /api/auth/email/send-code`
+- `POST /api/auth/email/verify`
+- `GET /api/auth/email/status`
