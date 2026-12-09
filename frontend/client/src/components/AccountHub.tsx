@@ -285,15 +285,18 @@ export function AccountHub() {
                         type="button"
                         className="w-full flex items-center gap-3 px-4 py-3 hover:bg-slate-50 dark:hover:bg-slate-700/50 text-left"
                         onClick={() => {
-                          // Ouvre le fil (NativeChatModal) avec le contexte minimal
+                          // Ouvre le fil EXISTANT (destinataire inclus) via conversation_id
                           openNativeChat({
+                            conversation_id: c.id,
                             shop_id: c.shop_id,
                             seller_id: c.seller_id,
                             shop_slug: c.shop_slug,
                             shop_name: c.shop_name,
-                            id: c.product_id,
-                            slug: c.product_slug,
-                            name: c.product_name,
+                            product_id: c.product_id,
+                            product_slug: c.product_slug,
+                            product_name: c.product_name,
+                            product_price: c.product_price,
+                            product_image: c.product_image,
                           });
                         }}
                       >
@@ -339,13 +342,16 @@ export function AccountHub() {
           accountRole={currentUser.role}
           onOpenConversation={(conv) => {
             openNativeChat({
+              conversation_id: conv.id,
               shop_id: conv.shop_id,
               seller_id: conv.seller_id,
               shop_slug: conv.shop_slug,
               shop_name: conv.shop_name,
-              id: conv.product_id,
-              slug: conv.product_slug,
-              name: conv.product_name,
+              product_id: conv.product_id,
+              product_slug: conv.product_slug,
+              product_name: conv.product_name,
+              product_price: conv.product_price,
+              product_image: conv.product_image,
             });
           }}
           onUnreadChange={({ seller, buyer }) => setUnreadTotal(seller + buyer)}
