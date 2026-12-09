@@ -57,7 +57,12 @@ async def login(
             detail="Email ou mot de passe incorrect",
         )
     access_token = create_access_token(data={"sub": str(user.id)})
-    return {"access_token": access_token, "token_type": "bearer"}
+    return {
+        "access_token": access_token,
+        "token_type": "bearer",
+        "email_verified": bool(getattr(user, "email_verified", False)),
+        "email": user.email,
+    }
 
 @router.post("/register")
 async def register(data: dict, db: Session = Depends(get_db)):
@@ -84,7 +89,8 @@ async def register(data: dict, db: Session = Depends(get_db)):
         gender=data.get("gender"),
         is_staff=False,
         hashed_password=get_password_hash(data.get("password")),
-        permissions=permissions
+        permissions=permissions,
+        email_verified=False,
     )
     db.add(new_user)
     db.commit()

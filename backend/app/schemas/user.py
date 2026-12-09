@@ -14,6 +14,7 @@ class UserResponse(BaseModel):
     is_staff: bool = False
     gender: Optional[str] = None
     permissions: str = "[]"
+    email_verified: bool = False
 
     class Config:
         from_attributes = True
