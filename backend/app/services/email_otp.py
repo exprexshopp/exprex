@@ -169,7 +169,7 @@ def verify_code(
 ) -> User:
     """Valide le code. Lève ValueError si invalide / expiré / trop de tentatives."""
     code = (code or "").strip().replace(" ", "")
-    if not code.isdigit() or len(code) < 4:
+    if not code.isdigit() or len(code) < 6:
         raise ValueError("Code invalide")
 
     target_email = (email or user.email or "").strip().lower()

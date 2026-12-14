@@ -269,7 +269,7 @@ export function ChatAssistModal() {
           </button>
         </div>
         <p className="px-4 pb-3 text-[10px] text-slate-400 text-center">
-          Assistant plateforme · la commande vendeur reste via WhatsApp
+          Assistant plateforme · Commandes via WhatsApp
         </p>
       </div>
     </div>

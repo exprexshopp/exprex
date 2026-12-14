@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     CLOUDINARY_URL: str = ""
 
     # --- Mail SMTP (Brevo) ---
+    BREVO_API_KEY: str = ""
     MAIL_FROM: str = "Exprex <exprexshopp1@gmail.com>"
     MAIL_DEBUG: bool = False
     SMTP_HOST: str = ""
