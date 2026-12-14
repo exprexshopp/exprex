@@ -1,4 +1,4 @@
-// Design: Afrique Moderne — catalogue avec hero gradient, filtres pill, grille responsive
+// Design: Afrique Moderne - catalogue avec hero gradient, filtres pill, grille responsive
 
 import React, { useEffect, useRef, useState } from 'react';
 import {
@@ -662,7 +662,7 @@ export function CatalogFeed() {
               {/* Séparateur */}
               <div className="flex items-center justify-center sm:px-1">
                 <span className="text-slate-400 font-medium text-sm">
-                  —
+                  -
                 </span>
               </div>
 

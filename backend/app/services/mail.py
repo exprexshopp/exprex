@@ -2,9 +2,9 @@
 Messagerie e-mail Exprex.
 
 Priorité :
-  1. API HTTP Brevo (BREVO_API_KEY) — fiable sur Vercel serverless
-  2. SMTP (SMTP_HOST / USER / PASSWORD) — fallback
-  3. MAIL_DEBUG / console — dev
+  1. API HTTP Brevo (BREVO_API_KEY) - fiable sur Vercel serverless
+  2. SMTP (SMTP_HOST / USER / PASSWORD) - fallback
+  3. MAIL_DEBUG / console - dev
 
 Variables :
   BREVO_API_KEY=xkeysib-...
@@ -212,13 +212,13 @@ async def send_email(
 def otp_email_content(
     *, code: str, minutes: int, app_name: str = "Exprex"
 ) -> tuple[str, str, str]:
-    subject = f"{app_name} — votre code de vérification"
+    subject = f"{app_name} - votre code de vérification"
     text = (
         f"Bonjour,\n\n"
         f"Votre code de vérification {app_name} est : {code}\n\n"
         f"Il expire dans {minutes} minutes. Ne le partagez avec personne.\n"
         f"Si vous n'êtes pas à l'origine de cette demande, ignorez cet e-mail.\n\n"
-        f"— L'équipe {app_name}\n"
+        f"- L'équipe {app_name}\n"
     )
     html = f"""\
 <!DOCTYPE html>

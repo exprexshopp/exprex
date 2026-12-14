@@ -1,5 +1,5 @@
 /**
- * Widget flottant — chat général.
+ * Widget flottant - chat général.
  * Cartes produit inline (pas d'import externe) pour éviter ReferenceError en prod.
  */
 import React, { useEffect, useRef, useState } from 'react';

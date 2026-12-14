@@ -1,5 +1,5 @@
 /**
- * Messagerie native — UI légère / soft.
+ * Messagerie native - UI légère / soft.
  * Ouverture fiche produit (getOrCreate) ou inbox (conversation_id).
  */
 import React, { useEffect, useRef, useState, useCallback } from 'react';

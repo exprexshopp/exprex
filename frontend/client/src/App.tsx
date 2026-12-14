@@ -64,10 +64,10 @@ function AppContent() {
         {/* Hub compte : profil + messagerie + notifications (tous rôles) */}
         {viewMode === 'dashboard' && currentUser && <AccountHub />}
 
-        {/* Boutique vendeur seule — ne pas empiler avec AccountHub */}
+        {/* Boutique vendeur seule - ne pas empiler avec AccountHub */}
         {viewMode === 'seller_shop' && currentUser?.role === 'SELLER' && <SellerDashboard />}
 
-        {/* Espace acheteur (favoris etc.) — séparé du hub compte */}
+        {/* Espace acheteur (favoris etc.) - séparé du hub compte */}
         {viewMode === 'customer_area' && currentUser && currentUser.role === 'CUSTOMER' && (
           <CustomerDashboard />
         )}
@@ -89,7 +89,7 @@ function AppContent() {
       <AuthModal />
       <NativeChatModal />
 
-      {/* Commande vendeur — inchangé */}
+      {/* Commande vendeur - inchangé */}
       <WhatsAppModal
         isOpen={whatsAppModalData.isOpen}
         product={whatsAppModalData.product}

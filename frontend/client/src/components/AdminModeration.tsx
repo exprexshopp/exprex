@@ -1,4 +1,4 @@
-// Design: Afrique Moderne — console admin avec onglets modération/utilisateurs/logs
+// Design: Afrique Moderne - console admin avec onglets modération/utilisateurs/logs
 import React, { useState, useMemo, useEffect } from 'react';
 import { Shield, CheckCircle, XCircle, Users, FileText, Store, AlertTriangle, Clock, Search, Plus, Edit2, Trash2, MapPinned, Layers3, Tag } from 'lucide-react';
 import { useApp } from '../contexts/AppContext';

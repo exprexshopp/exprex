@@ -1,6 +1,6 @@
 /**
  * Mini-cartes produit depuis rich_json (max 5).
- * Importé par ChatAssistModal / ExprexChatWidget — doit être déployé avec eux.
+ * Importé par ChatAssistModal / ExprexChatWidget - doit être déployé avec eux.
  */
 import React from 'react';
 

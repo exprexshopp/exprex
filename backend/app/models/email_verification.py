@@ -15,7 +15,7 @@ class EmailVerification(Base):
     id = Column(String, primary_key=True, index=True)
     user_id = Column(String, ForeignKey("users.id"), nullable=False, index=True)
     email = Column(String, nullable=False, index=True)
-    # sha256(code + pepper) — le code en clair n'est jamais stocké
+    # sha256(code + pepper) - le code en clair n'est jamais stocké
     code_hash = Column(String, nullable=False)
     purpose = Column(String, nullable=False, default="signup")  # signup | change_email | login
     attempts = Column(Integer, default=0)

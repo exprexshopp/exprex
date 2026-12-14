@@ -1,4 +1,4 @@
-// Design: Afrique Moderne — auth + vérification e-mail obligatoire
+// Design: Afrique Moderne - auth + vérification e-mail obligatoire
 import React, { useState, useEffect } from 'react';
 import { X, User, Store, Eye, EyeOff, AlertCircle } from 'lucide-react';
 import { useApp } from '../contexts/AppContext';

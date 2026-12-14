@@ -1,4 +1,4 @@
-// Design: Afrique Moderne — formulaire ajout/édition produit
+// Design: Afrique Moderne - formulaire ajout/édition produit
 import React, { useState, useEffect } from 'react';
 import { X, Package, Upload, Store } from 'lucide-react';
 import { useApp } from '../contexts/AppContext';

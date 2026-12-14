@@ -1,6 +1,6 @@
 """
 Pont Exprex backend ↔ service chatbot (AI Shopping + messagerie native).
-Endpoints sous /api/chatbot/* — y compris /api/chatbot/messaging/*
+Endpoints sous /api/chatbot/* - y compris /api/chatbot/messaging/*
 Le JWT Authorization est transmis au service chatbot pour la messagerie.
 """
 

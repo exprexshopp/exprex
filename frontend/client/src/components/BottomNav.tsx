@@ -1,4 +1,4 @@
-// Design: Afrique Moderne — bottom nav mobile + side rail tablette/PC
+// Design: Afrique Moderne - bottom nav mobile + side rail tablette/PC
 import { Home, LayoutDashboard, Shield, Store } from 'lucide-react';
 import { useApp } from '../contexts/AppContext';
 

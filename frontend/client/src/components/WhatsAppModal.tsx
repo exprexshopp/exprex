@@ -1,4 +1,4 @@
-// Design: Afrique Moderne — modal de redirection WhatsApp avec message pré-rempli
+// Design: Afrique Moderne - modal de redirection WhatsApp avec message pré-rempli
 import React, { useState } from 'react';
 import { X, MessageCircle, Phone, ExternalLink } from 'lucide-react';
 import { Product } from '../types';

@@ -1,4 +1,4 @@
-// Design: Afrique Moderne — header compact mobile-first, indigo brand, search inline
+// Design: Afrique Moderne - header compact mobile-first, indigo brand, search inline
 import React, { useState } from 'react';
 import { Search, Settings, User, Shield, Home, LayoutDashboard, Menu, X, Bell } from 'lucide-react';
 import { useApp } from '../contexts/AppContext';

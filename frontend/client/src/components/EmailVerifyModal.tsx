@@ -1,5 +1,5 @@
 /**
- * Modal soft — saisie du code OTP e-mail (6 chiffres).
+ * Modal soft - saisie du code OTP e-mail (6 chiffres).
  */
 import React, { useEffect, useState } from 'react';
 import { Loader2, Mail } from 'lucide-react';
@@ -30,7 +30,7 @@ export function EmailVerifyModal({ email, open, onVerified, onClose }: Props) {
         const r = await emailVerificationApi.sendCode({ purpose: 'signup' });
         setInfo(r.message || 'Code envoyé');
         setCooldown(r.can_resend_in_seconds || 60);
-        if (r.debug_code) setInfo(`Code (dev) : ${r.debug_code}`);
+        // if (r.debug_code) setInfo(`Code (dev) : ${r.debug_code}`);
       } catch (e: any) {
         setError(e?.response?.data?.detail || 'Envoi impossible');
       } finally {
@@ -70,7 +70,7 @@ export function EmailVerifyModal({ email, open, onVerified, onClose }: Props) {
       const r = await emailVerificationApi.sendCode({ purpose: 'signup' });
       setInfo(r.message || 'Code renvoyé');
       setCooldown(r.can_resend_in_seconds || 60);
-      if (r.debug_code) setInfo(`Code (dev) : ${r.debug_code}`);
+      // if (r.debug_code) setInfo(`Code (dev) : ${r.debug_code}`);
     } catch (e: any) {
       setError(e?.response?.data?.detail || 'Renvoi impossible');
     } finally {

@@ -638,7 +638,7 @@ Slug: {fp.get("slug") or fp.get("id")}
 
 Règle: réponds D'ABORD sur CE produit (prix exact, description, boutique).
 Ne dis JAMAIS qu'il n'existe pas s'il est listé ici. Alternatives seulement après, clairement séparées.
-N'utilise JAMAIS le caractère — ni les mots "en stock" / "rupture".
+N'utilise JAMAIS le caractère - ni les mots "en stock" / "rupture".
 """
     elif product_focus:
         focus_block = f"\nProduit demandé (slug): {product_focus}. Cherche-le dans le catalogue.\n"
@@ -658,7 +658,7 @@ FORMAT DE RÉPONSE (obligatoire) :
 7. Questions catégories → liste les catégories fournies.
 8. Ne promets pas livraison ni paiement hors infos catalogue.
 9. INTERDICTIONS ABSOLUES :
-   - jamais le caractère "—" (tiret long) ni "–" : utilise ":" ou une virgule
+   - jamais le caractère "-" (tiret long) ni "–" : utilise ":" ou une virgule
    - jamais "en stock", "rupture", "disponible", "indisponible" ni toute mention de stock
    - aucun lien URL, aucun markdown [texte](url)
    Les fiches produit s'affichent automatiquement en cartes sous le message.
@@ -771,7 +771,7 @@ def strip_markdown_links(text: str) -> str:
 def sanitize_assistant_text(text: str) -> str:
     """
     Nettoyage obligatoire de toute réponse assistant :
-    - aucun tiret cadratin / demi-cadratin (— –) ni double tiret --
+    - aucun tiret cadratin / demi-cadratin (- –) ni double tiret --
     - aucun lien markdown ni URL
     - aucune mention de stock / disponibilité
     - espaces et ponctuation propres, ton professionnel
@@ -786,12 +786,12 @@ def sanitize_assistant_text(text: str) -> str:
 
     # Tous les tirets longs / typographiques → deux-points ou tiret simple
     for ch in (
-        "\u2014",  # —
+        "\u2014",  # -
         "\u2013",  # –
         "\u2015",  # ―
         "\u2212",  # −
         "\u00ad",  # soft hyphen
-        "—",
+        "-",
         "–",
         "―",
         "−",

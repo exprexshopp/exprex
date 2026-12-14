@@ -653,7 +653,7 @@ export const db = {
   // Moderation logs
   getModerationLogs: moderationLogs.getAll,
 
-  // Favorites — VERSION OPTIMISÉE
+  // Favorites - VERSION OPTIMISÉE
   getUserFavorites: async (userId: string) => {
     const response = await api.get(`/users/${userId}/favorites`);
     return response.data;  // { product_ids: string[] }

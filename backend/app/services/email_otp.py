@@ -24,7 +24,7 @@ from app.models.email_verification import EmailVerification
 from app.models.user import User
 from app.services.mail import otp_email_content, send_email
 
-# Domaines jetables courants (liste courte — extensible via env)
+# Domaines jetables courants (liste courte - extensible via env)
 _DEFAULT_DISPOSABLE = {
     "mailinator.com", "guerrillamail.com", "tempmail.com", "10minutemail.com",
     "yopmail.com", "trashmail.com", "getnada.com", "temp-mail.org",

@@ -1,1 +1,1 @@
-# Exprex AI Shopping — module chatbot web
+# Exprex AI Shopping - module chatbot web

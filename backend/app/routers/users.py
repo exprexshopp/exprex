@@ -108,7 +108,7 @@ async def delete_user(user_id: str, admin: User = Depends(get_current_admin), db
 
 
 # ============================================================
-# FAVORITES — VERSION OPTIMISÉE (1 seul appel)
+# FAVORITES - VERSION OPTIMISÉE (1 seul appel)
 # ============================================================
 
 @router.get("/{user_id}/favorites")
@@ -136,7 +136,7 @@ async def get_favorite_status(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    """Conservé pour compatibilité — mais à supprimer côté frontend"""
+    """Conservé pour compatibilité - mais à supprimer côté frontend"""
     if current_user.id != user_id:
         raise HTTPException(403, "Accès non autorisé")
     

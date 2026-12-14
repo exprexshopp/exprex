@@ -1,5 +1,5 @@
 /**
- * Inbox messagerie — UI soft / légère.
+ * Inbox messagerie - UI soft / légère.
  * Perspectives vendeur & acheteur.
  */
 import React, { useEffect, useState, useCallback } from 'react';

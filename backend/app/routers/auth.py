@@ -96,7 +96,7 @@ async def register(data: dict, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(new_user)
 
-    # Envoi code de vérification e-mail (Brevo SMTP) — best-effort
+    # Envoi code de vérification e-mail (Brevo SMTP) - best-effort
     try:
         from app.services import email_otp
         await email_otp.issue_and_send(db, user=new_user, purpose="signup")

@@ -1,4 +1,4 @@
-// Design: Afrique Moderne — formulaire création/édition boutique
+// Design: Afrique Moderne - formulaire création/édition boutique
 import React, { useState, useEffect, useMemo } from 'react';
 import { X, Store, MapPin, Phone, Palette } from 'lucide-react';
 import { useApp } from '../contexts/AppContext';

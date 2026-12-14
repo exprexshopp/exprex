@@ -1,5 +1,5 @@
 """
-SQLAlchemy — Postgres Neon (chatbot) ou SQLite.
+SQLAlchemy - Postgres Neon (chatbot) ou SQLite.
 
 Corrige les DATABASE_URL mal collées depuis Vercel / CLI Neon :
   psql 'postgresql://...'  →  postgresql://...

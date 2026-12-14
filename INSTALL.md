@@ -1,4 +1,4 @@
-# Exprex — Messagerie + Mon Compte (feature/messaging)
+# Exprex - Messagerie + Mon Compte (feature/messaging)
 
 ## Nouveautés interface Mon Compte
 

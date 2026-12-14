@@ -1,4 +1,4 @@
-"""API chat web — Exprex AI Shopping (intent LLM + catalogue déterministe)."""
+"""API chat web - Exprex AI Shopping (intent LLM + catalogue déterministe)."""
 
 from __future__ import annotations
 

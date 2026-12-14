@@ -1,7 +1,7 @@
 # Exprex AI Shopping (chatbot web)
 
 Assistant d’achat **intégré à la plateforme** [exprex.vercel.app](https://exprex.vercel.app).  
-**Pas de WhatsApp** — canal unique : interface de discussion sur le site.
+**Pas de WhatsApp** - canal unique : interface de discussion sur le site.
 
 ## Démarrage
 
@@ -24,7 +24,7 @@ uvicorn app.main:app --reload --port 8001
 
 ## Variables
 
-Voir `.env.example` — plus aucune variable Meta / WhatsApp.
+Voir `.env.example` - plus aucune variable Meta / WhatsApp.
 
 ## Intégration Exprex
 

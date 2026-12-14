@@ -1,4 +1,4 @@
-// Design: Afrique Moderne — portail admin style Django
+// Design: Afrique Moderne - portail admin style Django
 import React, { useState } from 'react';
 import { X, Shield, Eye, EyeOff, AlertCircle } from 'lucide-react';
 import { useApp } from '../contexts/AppContext';

@@ -1,5 +1,5 @@
 /**
- * Ancien panneau WhatsApp Embedded Signup — désactivé.
+ * Ancien panneau WhatsApp Embedded Signup - désactivé.
  * Le chat plateforme est géré par ChatAssistModal / ExprexChatWidget.
  * Ce stub évite les imports Meta (loadFacebookSdk) qui cassaient le build Vite.
  */

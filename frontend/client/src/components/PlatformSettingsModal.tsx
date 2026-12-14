@@ -1,4 +1,4 @@
-// Design: Afrique Moderne — modal paramètres plateforme avec thème, rôle, reset
+// Design: Afrique Moderne - modal paramètres plateforme avec thème, rôle, reset
 import React from 'react';
 import { X, Sun, Moon, Monitor, RefreshCw, LogOut, Shield, User, Info } from 'lucide-react';
 import { useApp } from '../contexts/AppContext';

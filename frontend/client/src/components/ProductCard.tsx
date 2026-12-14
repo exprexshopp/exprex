@@ -1,4 +1,4 @@
-// Design: Afrique Moderne — carte produit avec image carrée, favoris via contexte global
+// Design: Afrique Moderne - carte produit avec image carrée, favoris via contexte global
 import React, { useState } from 'react';
 import { Heart, MessageCircle, Eye, Star, ShoppingBag } from 'lucide-react';
 import { Product } from '../types';
@@ -21,7 +21,7 @@ export function ProductCard({ product, onSelect, onClick, onWhatsApp }: ProductC
   const { currentUser, favoriteIds, toggleFavorite } = useApp();
   const [loadingFav, setLoadingFav] = useState(false);
 
-  // ✅ Lecture directe depuis le Set global — AUCUN appel API
+  // ✅ Lecture directe depuis le Set global - AUCUN appel API
   const isFav = favoriteIds.has(product.id);
 
   const handleFav = async (e: React.MouseEvent) => {

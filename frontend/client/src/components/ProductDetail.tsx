@@ -1,4 +1,4 @@
-// Design: Afrique Moderne — fiche produit détaillée avec avis et CTA WhatsApp
+// Design: Afrique Moderne - fiche produit détaillée avec avis et CTA WhatsApp
 import React, { useEffect, useState } from 'react';
 import {
 

@@ -71,7 +71,7 @@
 }
 
 :root {
-  /* eXpress Shop — Afrique Moderne palette */
+  /* eXpress Shop - Afrique Moderne palette */
   --primary: oklch(0.47 0.22 264);
   --primary-foreground: oklch(0.98 0 0);
   --sidebar-primary: oklch(0.47 0.22 264);

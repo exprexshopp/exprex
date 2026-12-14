@@ -1,6 +1,6 @@
 # À fusionner dans Settings (app/config.py) :
 
-    # Mail — prioriser BREVO_API_KEY sur Vercel
+    # Mail - prioriser BREVO_API_KEY sur Vercel
     BREVO_API_KEY: str = ""
     MAIL_FROM: str = "Exprex <exprexshopp1@gmail.com>"
     MAIL_DEBUG: bool = False

@@ -158,7 +158,7 @@ Règles intent:
 - shop_info: infos / résumé sur UNE boutique nommée
 - product_search: cherche des articles (robe, pc, budget…)
 - product_focus: parle du produit déjà consulté sur la fiche
-- product_explain: "à quoi sert X", définition / usage — répondre d'abord, puis lier au catalogue si pertinent
+- product_explain: "à quoi sert X", définition / usage - répondre d'abord, puis lier au catalogue si pertinent
 - other: hors cadre ou ambigu
 
 Contexte catalogue:
@@ -262,7 +262,7 @@ async def explain_then_catalog(
 1) Réponds d'abord clairement à la question (usage, définition) en 2-4 phrases max, français simple.
 2) Ensuite, si des articles catalogue sont listés, ajoute une courte phrase du type
    "Sur Exprex, vous pouvez regarder :" puis les lignes fournies telles quelles.
-3) Interdictions: pas de tiret long (—), pas de mention stock, pas d'URL, pas d'invention de prix hors liste.
+3) Interdictions: pas de tiret long (-), pas de mention stock, pas d'URL, pas d'invention de prix hors liste.
 
 Articles catalogue proches:
 {catalog_block}

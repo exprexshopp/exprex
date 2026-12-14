@@ -1,5 +1,5 @@
 /**
- * Mon Compte — hub unifié pour tous les rôles (CUSTOMER / SELLER / ADMIN).
+ * Mon Compte - hub unifié pour tous les rôles (CUSTOMER / SELLER / ADMIN).
  * Affiche les infos personnelles, photo de profil, messagerie inbox,
  * notifications et accès rapide selon le rôle.
  */
@@ -327,7 +327,7 @@ export function AccountHub() {
             </section>
           )}
 
-          {/* Zone rôle (vendeur / acheteur) — conservée pour ne pas régresser */}
+          {/* Zone rôle (vendeur / acheteur) - conservée pour ne pas régresser */}
           <div id="role-section" className="pt-2">
             <p className="text-xs font-medium text-slate-400 uppercase tracking-wider px-1 mb-2">
               {currentUser.role === 'SELLER' ? 'Espace vendeur' : currentUser.role === 'ADMIN' ? 'Administration' : 'Espace acheteur'}

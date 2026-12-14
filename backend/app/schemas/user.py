@@ -4,7 +4,7 @@ from app.models.user import UserRole
 
 
 class UserResponse(BaseModel):
-    """Réponse publique — NE CONTIENT PAS hashed_password"""
+    """Réponse publique - NE CONTIENT PAS hashed_password"""
     id: str
     email: str
     username: str

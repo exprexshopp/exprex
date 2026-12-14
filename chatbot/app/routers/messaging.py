@@ -1,5 +1,5 @@
 """
-Messagerie native Exprex — acheteur ↔ vendeur + chatbot IA optionnel.
+Messagerie native Exprex - acheteur ↔ vendeur + chatbot IA optionnel.
 Polling + Postgres (pas de WebSocket requis).
 """
 from __future__ import annotations
