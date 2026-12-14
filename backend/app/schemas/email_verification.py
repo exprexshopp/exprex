@@ -3,14 +3,20 @@ from typing import Optional
 
 
 class SendCodeIn(BaseModel):
-    email: Optional[EmailStr] = None  # défaut = e-mail du compte courant
-    purpose: str = Field(default="signup", pattern="^(signup|change_email|login)$")
+    email: Optional[EmailStr] = None
+    purpose: str = Field(
+        default="signup",
+        pattern="^(signup|change_email|login|password_reset)$",
+    )
 
 
 class VerifyCodeIn(BaseModel):
     code: str = Field(..., min_length=4, max_length=8)
     email: Optional[EmailStr] = None
-    purpose: str = Field(default="signup", pattern="^(signup|change_email|login)$")
+    purpose: str = Field(
+        default="signup",
+        pattern="^(signup|change_email|login|password_reset)$",
+    )
 
 
 class EmailStatusOut(BaseModel):
@@ -24,7 +30,6 @@ class SendCodeOut(BaseModel):
     message: str
     expires_in_seconds: int
     can_resend_in_seconds: int
-    # en DEBUG uniquement le code peut être renvoyé (jamais en prod)
     debug_code: Optional[str] = None
 
 
