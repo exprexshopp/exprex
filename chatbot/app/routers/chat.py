@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 from datetime import datetime, timezone, timedelta
 from typing import List, Optional
 
@@ -37,6 +39,22 @@ from app.services.context import (
     format_shops_list,
 )
 from app.services.llm import classify_intent, generate_reply, explain_then_catalog
+from app.services.conversation_intent import (
+    resolve_intent,
+    should_keep_session_focus,
+    should_call_catalog,
+    should_show_cards,
+    apply_state_transition,
+    ConversationState,
+    chat_intent_for_router,
+    INTENT_ABOUT_ACTIVE,
+    INTENT_NEW_SEARCH,
+    INTENT_TOPIC_SWITCH,
+    INTENT_ORDINAL,
+    INTENT_META,
+    INTENT_FAQ,
+    extract_product_type,
+)
 from app.utils.ids import new_id
 
 router = APIRouter(prefix="/chat", tags=["chat"])
@@ -225,19 +243,43 @@ async def send_message(payload: ChatSendIn, db: Session = Depends(get_db)):
     elif session_slug:
         candidate = find_product(all_products, slug=session_slug)
 
+    # État conversationnel (meta_json) + intention unifiée
+    state = ConversationState.from_json(getattr(session, "meta_json", None))
+    unified = resolve_intent(
+        text,
+        llm_intent=intent,
+        state=state,
+        session_product=candidate,
+    )
+    intent = chat_intent_for_router(unified)
+
+    # Focus session UNIQUEMENT si intention compatible (corrige robe collante)
     focused_product = None
-    if candidate and (
-        intent in ("product_focus", "product_search")
-        or interest_about_page
-        or (candidate.get("name") or "").lower() in msg_l
+    if candidate and should_keep_session_focus(
+        unified, session_product=candidate, user_text=text
     ):
         focused_product = candidate
-    if intent == "product_focus" and candidate:
+    elif interest_about_page and candidate and should_keep_session_focus(
+        INTENT_ABOUT_ACTIVE, session_product=candidate, user_text=text
+    ):
         focused_product = candidate
 
+    # Libérer product_slug session si nouvelle recherche incompatible
+    if unified in (INTENT_NEW_SEARCH, INTENT_TOPIC_SWITCH, INTENT_META, INTENT_FAQ):
+        if candidate and not should_keep_session_focus(
+            unified, session_product=candidate, user_text=text
+        ):
+            session.product_slug = None
+            candidate = None
+            focused_product = None
+
     search_q = product_hint or query or text
-    matched = filter_products(all_products, search_q, limit=8) if all_products else []
-    if focused_product:
+    # Ne pas appeler le catalogue pour meta/faq/greeting/etc.
+    matched: list = []
+    if should_call_catalog(unified) and all_products:
+        # Pour new_search, ne pas polluer la query avec le nom du focus libéré
+        matched = filter_products(all_products, search_q, limit=8)
+    if focused_product and unified in (INTENT_ABOUT_ACTIVE, INTENT_ORDINAL, "product_focus"):
         fid = focused_product.get("id") or focused_product.get("slug")
         matched = [focused_product] + [
             p for p in matched if (p.get("id") or p.get("slug")) != fid
@@ -444,16 +486,51 @@ async def send_message(payload: ChatSendIn, db: Session = Depends(get_db)):
 
     reply_text = sanitize_assistant_text(reply_text or "")
 
-    if not rich and all_products and reply_text and intent in (
+    # Cartes uniquement si l'intention le justifie
+    if rich and not should_show_cards(unified, has_matches=True):
+        if unified not in (INTENT_ABOUT_ACTIVE, "product_focus", INTENT_ORDINAL):
+            rich = None
+        elif unified in (INTENT_ABOUT_ACTIVE, "product_focus") and focused_product:
+            # Une seule carte du produit actif max
+            rich = build_rich_payload(
+                focused=focused_product,
+                recommendations=[],
+                max_cards=1,
+            )
+
+    if not rich and all_products and reply_text and should_show_cards(
+        unified, has_matches=True
+    ) and intent in (
         "product_search", "product_focus", "product_explain", "other", "shop_info"
     ):
         cited = products_mentioned_in_text(reply_text, all_products, limit=max_cards)
-        if cited:
+        if cited and should_call_catalog(unified):
             rich = build_rich_payload(
                 focused=cited[0],
                 recommendations=cited[1:max_cards],
                 max_cards=max_cards,
             )
+
+    # Persister état conversationnel
+    presented = []
+    if rich:
+        try:
+            data = json.loads(rich) if isinstance(rich, str) else rich
+            if isinstance(data, dict) and data.get("type") == "product_cards":
+                presented = data.get("products") or []
+        except Exception:
+            presented = []
+    state = apply_state_transition(
+        state,
+        intent=unified,
+        session_product=focused_product or candidate,
+        user_text=text,
+        presented=presented,
+    )
+    try:
+        session.meta_json = state.to_json()
+    except Exception:
+        pass
 
     bot_msg = ChatMessage(
         id=new_id("msg_"),

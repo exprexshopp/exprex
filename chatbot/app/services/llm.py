@@ -105,13 +105,43 @@ def _heuristic_intent(message: str) -> Dict[str, Any]:
         out["intent"] = "list_shops"
         return out
     if any(w in msg for w in ("a quoi sert", "à quoi sert", "c'est quoi", "qu'est ce que", "quest ce que")):
+        # Exprex plateforme vs produit
+        if "exprex" in msg:
+            out["intent"] = "help"
+            return out
         out["intent"] = "product_explain"
         out["query"] = message
         out["wants_products"] = True
         return out
-    out["intent"] = "product_search"
+    if any(
+        w in msg
+        for w in (
+            "llm", "modèle ia", "modele ia", "language de programmation",
+            "langage de programmation", "conception", "sécuris", "securis",
+        )
+    ):
+        out["intent"] = "identity"
+        return out
+    if any(w in msg for w in ("livraison", "combien de ville", "combien de boutique")):
+        out["intent"] = "help"
+        return out
+    # Recherche produit seulement si signal produit clair
+    productish = any(
+        w in msg
+        for w in (
+            "robe", "pc", "ordinateur", "laptop", "computer", "telephone",
+            "téléphone", "parfum", "talon", "cherche", "propose", "montre",
+            "budget", "gaming", "gta", "smartphone", "ssd", "imprimante",
+        )
+    )
+    if productish:
+        out["intent"] = "product_search"
+        out["query"] = message
+        out["wants_products"] = True
+        return out
+    out["intent"] = "other"
     out["query"] = message
-    out["wants_products"] = True
+    out["wants_products"] = False
     return out
 
 
